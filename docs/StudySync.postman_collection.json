@@ -1,0 +1,472 @@
+{
+  "info": {
+    "name": "StudySync API",
+    "description": "Every REST route of the StudySync backend. Set baseUrl, then run Auth > Login. The token is saved automatically.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "deviceId", "value": "postman-device-0001" },
+    { "key": "pairId", "value": "" },
+    { "key": "groupId", "value": "" },
+    { "key": "subjectId", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "examId", "value": "" },
+    { "key": "messageId", "value": "" },
+    { "key": "callId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/health", "auth": { "type": "noauth" } }
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"you@example.com\",\n  \"username\": \"you\",\n  \"displayName\": \"You\",\n  \"password\": \"password123\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"device\": { \"deviceId\": \"{{deviceId}}\", \"name\": \"Postman\", \"platform\": \"node\", \"appVersion\": \"1.0.0\" }\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.accessToken) { pm.collectionVariables.set('accessToken', j.accessToken); pm.collectionVariables.set('refreshToken', j.refreshToken); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"you@example.com\",\n  \"password\": \"password123\",\n  \"device\": { \"deviceId\": \"{{deviceId}}\", \"name\": \"Postman\", \"platform\": \"node\", \"appVersion\": \"1.0.0\" }\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set('accessToken', j.accessToken);",
+                  "pm.collectionVariables.set('refreshToken', j.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\",\n  \"device\": { \"deviceId\": \"{{deviceId}}\", \"name\": \"Postman\", \"platform\": \"node\", \"appVersion\": \"1.0.0\" }\n}"
+            },
+            "url": "{{baseUrl}}/auth/refresh"
+          }
+        },
+        { "name": "Me", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/auth/me" } },
+        {
+          "name": "Update me",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"You\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"dailyGoalMinutes\": 240,\n  \"settings\": { \"theme\": \"dark\", \"antiCheatSeconds\": 45, \"showPresence\": true }\n}"
+            },
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Set chat password",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"password\": \"chatsecret\",\n  \"decoyPassword\": \"decoy\"\n}" },
+            "url": "{{baseUrl}}/auth/chat-password"
+          }
+        },
+        {
+          "name": "Verify chat password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"password\": \"chatsecret\"\n}" },
+            "url": "{{baseUrl}}/auth/chat-password/verify"
+          }
+        },
+        { "name": "Logout", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/auth/logout" } }
+      ]
+    },
+    {
+      "name": "Devices",
+      "item": [
+        { "name": "List", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/devices" } },
+        {
+          "name": "Push token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"fcmToken\": \"paste-token-here\"\n}" },
+            "url": "{{baseUrl}}/devices/push-token"
+          }
+        },
+        {
+          "name": "Remote logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"deviceId\": \"other-device-id\"\n}" },
+            "url": "{{baseUrl}}/devices/revoke"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subjects & Topics",
+      "item": [
+        { "name": "List subjects", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/subjects" } },
+        {
+          "name": "Create subject",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Math\",\n  \"color\": \"#FFFFFF\",\n  \"icon\": \"book\"\n}" },
+            "url": "{{baseUrl}}/subjects"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.subject?.id) pm.collectionVariables.set('subjectId', j.subject.id);"] } }
+          ]
+        },
+        {
+          "name": "Update subject",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Math 2\"\n}" },
+            "url": "{{baseUrl}}/subjects/{{subjectId}}"
+          }
+        },
+        { "name": "Delete subject", "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/subjects/{{subjectId}}" } },
+        {
+          "name": "List topics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/topics?subjectId={{subjectId}}", "host": ["{{baseUrl}}"], "path": ["topics"] }
+          }
+        },
+        {
+          "name": "Create topic",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"subjectId\": \"{{subjectId}}\",\n  \"name\": \"Chapter 1\"\n}" },
+            "url": "{{baseUrl}}/topics"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tasks",
+      "item": [
+        { "name": "List today", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/tasks" } },
+        {
+          "name": "Create",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Read chapter 3\",\n  \"subjectId\": \"{{subjectId}}\"\n}" },
+            "url": "{{baseUrl}}/tasks"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.task?.id) pm.collectionVariables.set('taskId', j.task.id);"] } }]
+        },
+        {
+          "name": "Toggle",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"done\": true\n}" },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Reorder",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"dateKey\": \"2026-12-14\",\n  \"ids\": [\"{{taskId}}\"]\n}" },
+            "url": "{{baseUrl}}/tasks/reorder"
+          }
+        },
+        { "name": "Carry over", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/tasks/carry-over" } },
+        { "name": "Delete", "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/tasks/{{taskId}}" } }
+      ]
+    },
+    {
+      "name": "Exams",
+      "item": [
+        { "name": "List", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/exams" } },
+        {
+          "name": "Create",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Final exam\",\n  \"dateKey\": \"2027-01-20\"\n}" },
+            "url": "{{baseUrl}}/exams"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.exam?.id) pm.collectionVariables.set('examId', j.exam.id);"] } }]
+        },
+        { "name": "Delete", "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/exams/{{examId}}" } }
+      ]
+    },
+    {
+      "name": "Timer",
+      "item": [
+        { "name": "Active", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/timer/active" } },
+        {
+          "name": "Start",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"mode\": \"pomodoro\",\n  \"subjectId\": \"{{subjectId}}\",\n  \"focusMinutes\": 25,\n  \"breakMinutes\": 5,\n  \"rounds\": 4\n}" },
+            "url": "{{baseUrl}}/timer/start"
+          }
+        },
+        { "name": "Pause", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/timer/pause" } },
+        { "name": "Resume", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/timer/resume" } },
+        { "name": "Stop", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/timer/stop" } },
+        {
+          "name": "Offline sync",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"clientId\": \"offline-0001\",\n  \"startedAtMs\": 1765700000000,\n  \"endedAtMs\": 1765703600000,\n  \"mode\": \"stopwatch\",\n  \"subjectId\": \"{{subjectId}}\"\n}" },
+            "url": "{{baseUrl}}/timer/sync"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stats",
+      "item": [
+        { "name": "Summary", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stats/summary" } },
+        { "name": "Heatmap", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stats/heatmap?days=126" } },
+        { "name": "Range", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stats/range?range=month" } },
+        { "name": "Export CSV", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stats/export.csv" } }
+      ]
+    },
+    {
+      "name": "Groups",
+      "item": [
+        { "name": "My groups", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/groups" } },
+        {
+          "name": "Create",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Night owls\"\n}" },
+            "url": "{{baseUrl}}/groups"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.group?.id) pm.collectionVariables.set('groupId', j.group.id);"] } }]
+        },
+        {
+          "name": "Join",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"inviteCode\": \"DEMO2026\"\n}" },
+            "url": "{{baseUrl}}/groups/join"
+          }
+        },
+        { "name": "Detail + leaderboard", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/groups/{{groupId}}" } }
+      ]
+    },
+    {
+      "name": "Pairs",
+      "item": [
+        { "name": "My pair", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/pairs/me" } },
+        {
+          "name": "Request",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"partner\",\n  \"minMinutes\": 180\n}" },
+            "url": "{{baseUrl}}/pairs/request"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.pairId) pm.collectionVariables.set('pairId', j.pairId);"] } }]
+        },
+        {
+          "name": "Accept",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pairId\": \"{{pairId}}\"\n}" },
+            "url": "{{baseUrl}}/pairs/accept"
+          }
+        },
+        {
+          "name": "Propose minimum",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"minutes\": 240\n}" },
+            "url": "{{baseUrl}}/pairs/minimum"
+          }
+        },
+        { "name": "Accept minimum", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/pairs/minimum/accept" } },
+        { "name": "Use freeze", "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/pairs/freeze" } },
+        { "name": "End pair", "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/pairs" } }
+      ]
+    },
+    {
+      "name": "Chat (E2EE relay)",
+      "item": [
+        { "name": "Lock state", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/chat/lock" } },
+        { "name": "Messages", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/chat/messages?limit=40" } },
+        {
+          "name": "Send",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"client-0001\",\n  \"kind\": \"text\",\n  \"envelopes\": [\n    { \"deviceId\": \"{{deviceId}}\", \"ciphertext\": \"base64-ciphertext\", \"iv\": \"base64-iv\", \"messageType\": 3 }\n  ],\n  \"ttlSeconds\": null\n}"
+            },
+            "url": "{{baseUrl}}/chat/messages"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.message?.id) pm.collectionVariables.set('messageId', j.message.id);"] } }]
+        },
+        {
+          "name": "React",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"emoji\": \"❤️\"\n}" },
+            "url": "{{baseUrl}}/chat/messages/{{messageId}}/reaction"
+          }
+        },
+        {
+          "name": "Pin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pinned\": true\n}" },
+            "url": "{{baseUrl}}/chat/messages/{{messageId}}/pin"
+          }
+        },
+        {
+          "name": "Mark read",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"messageIds\": [\"{{messageId}}\"]\n}" },
+            "url": "{{baseUrl}}/chat/read"
+          }
+        },
+        { "name": "Delete for everyone", "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/chat/messages/{{messageId}}" } }
+      ]
+    },
+    {
+      "name": "Keys",
+      "item": [
+        {
+          "name": "Upload bundle",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"registrationId\": 1234,\n  \"identityKey\": \"base64-identity-key\",\n  \"signedPreKey\": { \"keyId\": 1, \"publicKey\": \"base64-spk\", \"signature\": \"base64-sig\" },\n  \"oneTimePreKeys\": [{ \"keyId\": 1, \"publicKey\": \"base64-opk\" }]\n}"
+            },
+            "url": "{{baseUrl}}/keys/bundle"
+          }
+        },
+        { "name": "Count", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/keys/count" } },
+        { "name": "Partner bundles", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/keys/bundles/USER_ID" } }
+      ]
+    },
+    {
+      "name": "Media",
+      "item": [
+        { "name": "Status", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/media/status" } },
+        {
+          "name": "Sign upload",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"resourceType\": \"raw\"\n}" },
+            "url": "{{baseUrl}}/media/sign"
+          }
+        },
+        {
+          "name": "Destroy (delete blob)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"publicId\": \"studysync/PAIR_ID/file\"\n}" },
+            "url": "{{baseUrl}}/media/destroy"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Calls",
+      "item": [
+        { "name": "ICE servers", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/calls/ice-servers" } },
+        {
+          "name": "Invite",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"video\": false\n}" },
+            "url": "{{baseUrl}}/calls/invite"
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.callId) pm.collectionVariables.set('callId', j.callId);"] } }]
+        },
+        { "name": "Get call", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/calls/{{callId}}" } }
+      ]
+    },
+    {
+      "name": "Stickers",
+      "item": [
+        {
+          "name": "Import Telegram set",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"botToken\": \"YOUR_OWN_BOT_TOKEN\",\n  \"setName\": \"HotCherry\"\n}" },
+            "url": "{{baseUrl}}/stickers/import"
+          }
+        }
+      ]
+    }
+  ]
+}

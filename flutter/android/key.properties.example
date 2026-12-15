@@ -1,0 +1,6 @@
+# Copy to flutter/android/key.properties and fill in.
+# NEVER commit key.properties or the .jks file.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=studysync
+storeFile=C:/Users/YOUR_NAME/studysync-keys/studysync.jks

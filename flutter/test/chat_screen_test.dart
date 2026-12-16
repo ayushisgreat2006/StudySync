@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,7 @@ void main() {
       tester.view.physicalSize = const Size(320, 560);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      FlutterSecureStorage.setMockInitialValues({'ss.user_id': 'u'});
       late _Chat chat;
       await tester.pumpWidget(ProviderScope(overrides: [
         chatControllerProvider.overrideWith((ref) => chat = _Chat(ref)),
@@ -82,9 +84,15 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Ready');
+      await tester.tap(find.byTooltip('Stickers'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Emoji'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('😀'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
-      expect(chat.sent, 'Ready');
+      expect(chat.sent, 'Ready😀');
       expect(find.text('Ready'), findsNothing);
     });
   }

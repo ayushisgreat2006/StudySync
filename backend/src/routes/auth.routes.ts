@@ -273,6 +273,28 @@ authRouter.put(
   }),
 );
 
+authRouter.patch(
+  '/chat-password',
+  requireAuth,
+  authLimiter,
+  validate(z.object({ current: z.string().min(1).max(64), password: z.string().min(4).max(64) })),
+  asyncHandler(async (req, res) => {
+    const { userId } = auth(req);
+    const user = await User.findById(userId).select('+chatPassword.hash +chatPassword.decoyHash');
+    const previous = user?.chatPassword?.hash;
+    if (!previous || !await argon2.verify(previous, req.body.current)) {
+      throw new AppError(403, 'Incorrect current chat password');
+    }
+    if (user.chatPassword.decoyHash && await argon2.verify(user.chatPassword.decoyHash, req.body.password)) {
+      throw new AppError(400, 'Choose a different password');
+    }
+    const saved = await User.updateOne({ _id: userId, 'chatPassword.hash': previous },
+      { $set: { 'chatPassword.hash': await argon2.hash(req.body.password) } });
+    if (!saved.matchedCount) throw new AppError(409, 'Password changed. Try again.');
+    res.json({ ok: true });
+  }),
+);
+
 const verifyChatPasswordSchema = z.object({ password: z.string().min(1).max(64) });
 
 authRouter.post(

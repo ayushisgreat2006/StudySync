@@ -24,6 +24,7 @@ dependencies:
 
   # UI
   fl_chart: ^0.68.0
+  lottie: ^3.3.1
 
   # Platform features
   permission_handler: ^11.3.1

@@ -16,6 +16,7 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
   static const MethodChannel _alarmChannel = MethodChannel('studysync/alarm');
   Timer? _clock;
   String _time = '';
+  String _name = 'Study alarm';
 
   @override
   void initState() {
@@ -36,6 +37,8 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
 
   Future<void> _startAlarm() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _name = prefs.getString('alarm_name') ?? 'Study alarm');
     final String? uri = prefs.getString('alarm_tone_uri');
     await _alarmChannel
         .invokeMethod('play', <String, dynamic>{'uri': uri}).catchError((_) {});
@@ -93,7 +96,10 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Wake up',
+                _name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.secondary,
                     fontSize: 28),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/call_controller.dart';
@@ -35,7 +36,8 @@ class CallOverlay extends ConsumerWidget {
                         padding: const EdgeInsets.all(24),
                         child: Column(children: [
                           const SizedBox(height: 10),
-                          Text(status, semanticsLabel: status),
+                          if (!incoming) Text(status, semanticsLabel: status),
+                          if (call.active) const _AlarmLabel(),
                           const SizedBox(height: 44),
                           _Ring(
                               active: call.phase == CallPhase.incoming &&
@@ -167,4 +169,23 @@ class _AlarmClockState extends State<_AlarmClock> {
               .textTheme
               .displayLarge
               ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])));
+}
+
+class _AlarmLabel extends StatefulWidget {
+  const _AlarmLabel();
+  @override
+  State<_AlarmLabel> createState() => _AlarmLabelState();
+}
+
+class _AlarmLabelState extends State<_AlarmLabel> {
+  final prefs = SharedPreferences.getInstance();
+  @override
+  Widget build(BuildContext context) => FutureBuilder<SharedPreferences>(
+      future: prefs,
+      builder: (_, snapshot) => Text(
+          snapshot.data?.getString('alarm_name') ?? 'Study alarm',
+          style: Theme.of(context).textTheme.titleLarge,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis));
 }

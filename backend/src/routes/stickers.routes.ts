@@ -2,11 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler, validate } from '../middleware/validate';
+import { cachedSticker, stickerMedia } from '../services/stickerMedia';
 import { AppError } from '../services/errors';
 
 export const stickersRouter = Router();
 
-const pack = z.object({ setName: z.string().regex(/^[A-Za-z0-9_]{1,120}$/) });
+const pack = z.object({ animated: z.boolean().default(false), setName: z.string().regex(/^[A-Za-z0-9_]{1,120}$/) });
 const file = z.object({ fileId: z.string().regex(/^[A-Za-z0-9_-]{1,512}$/) });
 const maxBytes = 512 * 1024;
 
@@ -37,17 +38,22 @@ stickersRouter.post('/import', requireAuth, validate(pack), asyncHandler(async (
   const response = await request(`https://api.telegram.org/bot${token()}/getStickerSet?name=${encodeURIComponent(req.body.setName)}`);
   const data = await response.json() as { result?: { title: string; stickers: Sticker[] } };
   if (!data.result) throw new AppError(404, 'Pack not found');
-  const stickers = data.result.stickers.filter(s => !s.is_video && !s.is_animated).slice(0, 120);
+  const stickers = data.result.stickers.filter(s => req.body.animated || (!s.is_video && !s.is_animated)).slice(0, 120);
   res.json({ title: data.result.title, stickers: stickers.map(s => s.file_id) });
 }));
 
 stickersRouter.post('/file', requireAuth, validate(file), asyncHandler(async (req, res) => {
+  const media = await cachedSticker(req.body.fileId, () => download(req.body.fileId));
+  res.type(media.type).send(media.bytes);
+}));
+
+async function download(fileId: string) {
   const bot = token();
-  const info = await request(`https://api.telegram.org/bot${bot}/getFile?file_id=${encodeURIComponent(req.body.fileId)}`);
+  const info = await request(`https://api.telegram.org/bot${bot}/getFile?file_id=${encodeURIComponent(fileId)}`);
   const data = await info.json() as { result?: { file_path?: string; file_size?: number } };
   const path = data.result?.file_path;
-  if (!path || !/^stickers\/[A-Za-z0-9_-]+\.webp$/i.test(path) || (data.result?.file_size ?? 0) > maxBytes) {
-    throw new AppError(400, 'Only static WebP stickers are supported');
+  if (!path || !/^stickers\/[A-Za-z0-9_-]+\.(?:webp|tgs|webm)$/i.test(path) || (data.result?.file_size ?? 0) > maxBytes) {
+    throw new AppError(400, 'Unsupported sticker format or size');
   }
   const blob = await request(`https://api.telegram.org/file/bot${bot}/${path}`);
   const reader = blob.body?.getReader();
@@ -64,9 +70,5 @@ stickersRouter.post('/file', requireAuth, validate(file), asyncHandler(async (re
     }
     chunks.push(value);
   }
-  const bytes = Buffer.concat(chunks);
-  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WEBP') {
-    throw new AppError(400, 'Invalid sticker');
-  }
-  res.type('image/webp').send(bytes);
-}));
+  return stickerMedia(path, Buffer.concat(chunks));
+}

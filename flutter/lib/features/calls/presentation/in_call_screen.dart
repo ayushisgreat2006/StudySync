@@ -16,7 +16,7 @@ class CallOverlay extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final status = switch (call.phase) {
-      CallPhase.incoming => 'Incoming voice call',
+      CallPhase.incoming => 'Incoming alarm call',
       CallPhase.outgoing => 'Calling…',
       CallPhase.connecting => 'Connecting…',
       CallPhase.connected => call.reason.isEmpty ? 'Voice call' : call.reason,
@@ -60,15 +60,19 @@ class CallOverlay extends ConsumerWidget {
                           const SizedBox(height: 10),
                           Text(status, semanticsLabel: status),
                           const SizedBox(height: 44),
-                          CircleAvatar(
-                              radius: 55,
-                              backgroundColor: colors.surfaceContainerHighest,
-                              child: Text(
-                                  call.name.isEmpty
-                                      ? '?'
-                                      : call.name.characters.first
-                                          .toUpperCase(),
-                                  style: theme.textTheme.displayMedium)),
+                          _Ring(
+                              active: call.phase == CallPhase.incoming &&
+                                  !MediaQuery.disableAnimationsOf(context),
+                              child: CircleAvatar(
+                                  radius: 55,
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest,
+                                  child: Text(
+                                      call.name.isEmpty
+                                          ? '?'
+                                          : call.name.characters.first
+                                              .toUpperCase(),
+                                      style: theme.textTheme.displayMedium))),
                           const SizedBox(height: 20),
                           Text(call.name,
                               style: theme.textTheme.headlineMedium,
@@ -102,7 +106,7 @@ class CallOverlay extends ConsumerWidget {
                                   action(
                                       Icons.call_end,
                                       call.phase == CallPhase.incoming
-                                          ? 'Decline'
+                                          ? 'Dismiss'
                                           : 'End',
                                       () => call.finish(),
                                       color: const Color(0xffc33742)),
@@ -120,5 +124,68 @@ class CallOverlay extends ConsumerWidget {
                               ])
                         ]))))),
     ]);
+  }
+}
+
+class _Ring extends StatefulWidget {
+  const _Ring({required this.active, required this.child});
+  final bool active;
+  final Widget child;
+  @override
+  State<_Ring> createState() => _RingState();
+}
+
+class _RingState extends State<_Ring> with SingleTickerProviderStateMixin {
+  late final pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1050));
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) pulse.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(_Ring oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) {
+      if (widget.active) {
+        pulse.repeat(reverse: true);
+      } else {
+        pulse.reset();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) return widget.child;
+    final tint = Theme.of(context).colorScheme.primary;
+    return RepaintBoundary(
+        child: AnimatedBuilder(
+            animation: pulse,
+            child: widget.child,
+            builder: (_, child) {
+              final t = Curves.easeInOut.transform(pulse.value);
+              return DecoratedBox(
+                  decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [
+                    BoxShadow(
+                        color: tint.withValues(alpha: .16),
+                        spreadRadius: 7 + 9 * t),
+                    BoxShadow(
+                        color: tint.withValues(alpha: .10),
+                        spreadRadius: 16 + 15 * t),
+                    BoxShadow(
+                        color: tint.withValues(alpha: .30 * t),
+                        blurRadius: 22,
+                        spreadRadius: 10)
+                  ]),
+                  child: child);
+            }));
   }
 }

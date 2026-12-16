@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'attachments_ui.dart';
+import '../data/attachments.dart';
 import 'package:flutter/services.dart';
 import '../../../core/config/app_config.dart';
 import '../../calls/application/call_controller.dart';
@@ -22,6 +25,86 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
 
+  bool picking = false;
+  double? progress;
+  final focus = FocusNode();
+
+  Future<void> stickers() async {
+    final value = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => StickerShelf(onPicking: (flag) => picking = flag));
+    if (value == null || !mounted) return;
+    ref.read(chatControllerProvider.notifier).sendPayload(value, 'sticker');
+    _scrollToEnd();
+  }
+
+  Future<void> attach() async {
+    final mime = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+                child: Wrap(children: [
+              for (final item in [
+                ('Photo', Icons.photo_outlined, 'image/*'),
+                ('Video', Icons.movie_outlined, 'video/*'),
+                ('Audio', Icons.headphones_rounded, 'audio/*'),
+                ('File', Icons.attach_file, '*/*')
+              ])
+                ListTile(
+                    leading: Icon(item.$2),
+                    title: Text(item.$1),
+                    onTap: () => Navigator.pop(context, item.$3)),
+              const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Encrypted upload · Up to 10 MB'))
+            ])));
+    if (mime == null || !mounted) return;
+    try {
+      picking = true;
+      final file = await attachmentChannel
+          .invokeMapMethod<String, dynamic>('pick', {'mime': mime});
+      picking = false;
+      if (file == null || !mounted) return;
+      final confirm = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                  title: const Text('Send attachment?'),
+                  content: Text(file['name'] as String,
+                      maxLines: 3, overflow: TextOverflow.ellipsis),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cancel')),
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Send'))
+                  ]));
+      if (confirm != true || !mounted) return;
+      setState(() => progress = 0);
+      final attachment =
+          await Attachment.upload(ref.read(apiClientProvider), file, (v) {
+        if (mounted && v - (progress ?? 0) > .025) setState(() => progress = v);
+      });
+      if (!mounted) return;
+      ref
+          .read(chatControllerProvider.notifier)
+          .sendPayload(attachment.encode(), 'media');
+      _scrollToEnd();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e is PlatformException
+                ? e.message ?? 'Cannot read this file'
+                : 'Upload failed. Check your connection and server media settings.')));
+      }
+    } finally {
+      picking = false;
+      if (mounted) setState(() => progress = null);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -31,6 +114,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    focus.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -39,7 +123,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Auto relock when the app goes to the background.
-    if (state == AppLifecycleState.paused) {
+    if (!picking && state == AppLifecycleState.paused) {
       ref.read(secureStoreProvider).lockChat();
       context.go('/');
     }
@@ -192,10 +276,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         _Bubble(
                           quote: quote?.deleted == true
                               ? 'Message deleted'
-                              : quote?.plaintext,
+                              : quote?.preview,
                           message: message,
                           mine: mine,
-                          onReply: () => controller.setReply(message),
+                          onReply: () {
+                            controller.setReply(message);
+                            focus.requestFocus();
+                          },
                           onDelete: () => controller.deleteForEveryone(message),
                           onReact: (String emoji) =>
                               controller.react(message, emoji),
@@ -213,31 +300,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     },
                   ),
           ),
-          if (state.replyTo != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: theme.dividerColor)),
-              ),
-              child: Row(
-                children: <Widget>[
-                  const Icon(Icons.reply, size: 16),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      state.replyTo!.plaintext ?? 'message',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => controller.setReply(null),
-                  ),
-                ],
-              ),
-            ),
+          if (progress != null)
+            LinearProgressIndicator(value: progress == 0 ? null : progress),
+          AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 170),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.bottomCenter,
+              child: state.replyTo == null
+                  ? const SizedBox(width: double.infinity)
+                  : Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        border:
+                            Border(top: BorderSide(color: theme.dividerColor)),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.reply, size: 16),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              state.replyTo!.preview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => controller.setReply(null),
+                          ),
+                        ],
+                      ),
+                    )),
           SafeArea(
             top: false,
             child: Container(
@@ -247,8 +345,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
+                  IconButton(
+                      tooltip: 'Attach',
+                      onPressed: progress == null ? attach : null,
+                      icon: const Icon(Icons.add_circle_outline_rounded)),
                   Expanded(
                     child: TextField(
+                      focusNode: focus,
                       controller: _input,
                       minLines: 1,
                       maxLines: 5,
@@ -258,6 +361,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         filled: true,
                         fillColor: colors.surfaceContainerHighest,
                         hintText: 'Message',
+                        suffixIcon: IconButton(
+                            tooltip: 'Stickers',
+                            onPressed: stickers,
+                            icon: const Icon(Icons.emoji_emotions_outlined)),
                         border: InputBorder.none,
                         enabledBorder: OutlineInputBorder(
                             borderSide: BorderSide.none,
@@ -323,8 +430,33 @@ class _Bubble extends StatefulWidget {
 
 class _BubbleState extends State<_Bubble> {
   bool _showHeart = false;
+  String? _encoded;
+  Uint8List? _image;
+  Widget _sticker(String? encoded) {
+    if (_encoded != encoded) {
+      _encoded = encoded;
+      _image = null;
+      if (encoded != null && encoded.length <= 65536) {
+        try {
+          _image = base64Decode(encoded);
+        } on FormatException {
+          _image = null;
+        }
+      }
+    }
+    if (_image == null) return const Text('Sticker unavailable');
+    return Image.memory(_image!,
+        width: 140,
+        height: 140,
+        cacheWidth: 320,
+        fit: BoxFit.contain,
+        semanticLabel: 'Sticker',
+        errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
+  }
 
   Future<void> _doubleTap() async {
+    if (_showHeart) return;
+    HapticFeedback.selectionClick();
     setState(() => _showHeart = true);
     widget.onReact('❤️');
     await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -396,6 +528,14 @@ class _BubbleState extends State<_Bubble> {
                             : theme.colorScheme.secondary,
                       ),
                     )
+                  else if (m.kind == 'media')
+                    AttachmentTile(
+                        m.plaintext,
+                        mine
+                            ? theme.colorScheme.onPrimary
+                            : theme.colorScheme.onSurface)
+                  else if (m.kind == 'sticker')
+                    _sticker(m.plaintext)
                   else
                     Text(
                       m.plaintext ?? 'unreadable on this device',
@@ -458,8 +598,10 @@ class _BubbleState extends State<_Bubble> {
               Positioned.fill(
                 child: Center(
                   child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0.3, end: 1.2),
-                    duration: const Duration(milliseconds: 450),
+                    tween: Tween<double>(begin: 0.25, end: 1.25),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 360),
                     curve: Curves.elasticOut,
                     builder:
                         (BuildContext context, double scale, Widget? child) =>
@@ -468,7 +610,11 @@ class _BubbleState extends State<_Bubble> {
                       child: child,
                     ),
                     child: const Icon(Icons.favorite,
-                        color: Colors.white, size: 34),
+                        color: Color(0xffff4868),
+                        size: 42,
+                        shadows: [
+                          Shadow(blurRadius: 8, color: Colors.black26)
+                        ]),
                   ),
                 ),
               ),
@@ -477,21 +623,24 @@ class _BubbleState extends State<_Bubble> {
       ),
     );
 
-    return Dismissible(
-      key: ValueKey<String>(m.clientId),
-      direction: DismissDirection.startToEnd,
-      confirmDismiss: (_) async {
-        if (!m.deleted && !m.pending && !m.failed) widget.onReply();
-        return false;
-      },
-      background: const Padding(
-        padding: EdgeInsets.only(left: 12),
-        child: Align(
-            alignment: Alignment.centerLeft,
-            child: Icon(Icons.reply, size: 20)),
-      ),
-      child: content,
-    );
+    return TweenAnimationBuilder<double>(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
+        tween: Tween(
+            begin: m.pending ||
+                    DateTime.now().difference(m.createdAt).abs() <
+                        const Duration(seconds: 2)
+                ? 0.0
+                : 1.0,
+            end: 1.0),
+        builder: (_, v, child) => Transform.translate(
+            offset: Offset((mine ? 10 : -10) * (1 - v), 12 * (1 - v)),
+            child: Opacity(opacity: v, child: child)),
+        child: m.deleted || m.pending || m.failed
+            ? content
+            : _ReplyDrag(onReply: widget.onReply, child: content));
   }
 
   void _reactionSheet(BuildContext context) {
@@ -546,7 +695,7 @@ class _BubbleState extends State<_Bubble> {
                   widget.onDelete();
                 },
               ),
-            if (!widget.mine)
+            if (!widget.mine && widget.message.kind == 'text')
               ListTile(
                 leading: const Icon(Icons.copy),
                 title: const Text('Copy'),
@@ -562,5 +711,72 @@ class _BubbleState extends State<_Bubble> {
         ),
       ),
     );
+  }
+}
+
+/// Cap the drag so a reply never slides a whole message offscreen.
+class _ReplyDrag extends StatefulWidget {
+  const _ReplyDrag({required this.child, required this.onReply});
+  final Widget child;
+  final VoidCallback onReply;
+  @override
+  State<_ReplyDrag> createState() => _ReplyDragState();
+}
+
+class _ReplyDragState extends State<_ReplyDrag>
+    with SingleTickerProviderStateMixin {
+  late final offset = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 175));
+  @override
+  void dispose() {
+    offset.dispose();
+    super.dispose();
+  }
+
+  void reset() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      offset.reset();
+    } else {
+      offset.animateBack(0, curve: Curves.easeOutCubic);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sign = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => offset.stop(),
+        onHorizontalDragUpdate: (details) {
+          final before = offset.value;
+          offset.value =
+              (before + sign * details.delta.dx / 68).clamp(0.0, 1.0);
+          if (before < .72 && offset.value >= .72) {
+            HapticFeedback.selectionClick();
+          }
+        },
+        onHorizontalDragCancel: reset,
+        onHorizontalDragEnd: (_) {
+          if (offset.value >= .72) widget.onReply();
+          reset();
+        },
+        child: AnimatedBuilder(
+            animation: offset,
+            child: widget.child,
+            builder: (_, child) =>
+                Stack(alignment: AlignmentDirectional.centerStart, children: [
+                  if (offset.value > 0)
+                    Transform.scale(
+                        scale: offset.value,
+                        child: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            child: Icon(Icons.reply_rounded,
+                                color: Theme.of(context).colorScheme.primary))),
+                  Transform.translate(
+                      offset: Offset(sign * 68 * offset.value, 0), child: child)
+                ])));
   }
 }

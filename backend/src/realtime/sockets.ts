@@ -6,7 +6,7 @@ import { conversationRoom, pairRoom, serverNow, setIo, userRoom } from './hub';
 import { getActiveTimer, pauseTimerDoc, resumeTimerDoc, startTimer, stopTimer, timerView } from '../services/timer';
 import { chatLockState } from '../services/streak';
 import { deleteForEveryone, editMessage, markDelivered, markRead, reactToMessage, sendMessage, setPinned, typing } from '../services/chat';
-import { sendAlarmCall } from '../services/fcm';
+import { sendAlarmCall, stopAlarmCall } from '../services/fcm';
 
 interface SocketAuth {
   userId: string;
@@ -302,6 +302,7 @@ export function registerSockets(io: Server): void {
         ).lean().catch(() => null);
         if (!call) return fail(cb, 'Call no longer available');
         ack(cb)({ ok: true });
+        void stopAlarmCall(String(call.calleeId), id);
         socket.to(userRoom(String(call.callerId))).to(userRoom(String(call.calleeId)))
           .emit(`call:${action}`, { callId: id, by: auth.userId });
       });

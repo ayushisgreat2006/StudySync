@@ -33,6 +33,13 @@ class ChatMessage {
   final bool pending;
   final bool failed;
   final String kind;
+  String get preview => deleted
+      ? 'Message deleted'
+      : switch (kind) {
+          'sticker' => 'Sticker',
+          'media' => 'Attachment',
+          _ => plaintext ?? 'Message'
+        };
 
   ChatMessage copyWith({
     String? plaintext,
@@ -117,6 +124,9 @@ class ChatRepository {
         (res['messages'] as List<dynamic>?) ?? <dynamic>[];
     final List<ChatMessage> messages = <ChatMessage>[];
     for (final dynamic row in rows) {
+      if (messages.isNotEmpty && messages.length % 8 == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
       final Map<String, dynamic> json = Map<String, dynamic>.from(row as Map);
       String? plain;
       final dynamic envelope = json['envelope'];
@@ -170,6 +180,7 @@ class ChatRepository {
     required String conversationId,
     required String clientId,
     required String text,
+    String kind = 'text',
     String? replyToId,
     int? ttlSeconds,
   }) async {
@@ -190,7 +201,7 @@ class ChatRepository {
     try {
       return await _api.post('/chat/messages', body: <String, dynamic>{
         'clientId': clientId,
-        'kind': 'text',
+        'kind': kind,
         'envelopes': envelopes,
         if (replyToId != null) 'replyToId': replyToId,
         if (ttlSeconds != null) 'ttlSeconds': ttlSeconds,

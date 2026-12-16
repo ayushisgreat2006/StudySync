@@ -42,7 +42,9 @@ void main() {
             builder: (context, child) => CallOverlay(child: child!),
             home: const Scaffold())));
     socket.receive('call:invite', '1');
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 420));
+    expect(find.text('Dismiss'), findsOneWidget);
     expect(find.text('Alex'), findsOneWidget);
     socket.receive('call:end', '2');
     await tester.pump();

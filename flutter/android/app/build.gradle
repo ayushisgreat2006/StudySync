@@ -1,6 +1,12 @@
 plugins {
     id "com.android.application"
+    id "org.jetbrains.kotlin.android"
     id "dev.flutter.flutter-gradle-plugin"
+}
+
+def withPush = file('google-services.json').exists()
+if (withPush) {
+    apply plugin: 'com.google.gms.google-services'
 }
 
 def localProperties = new Properties()
@@ -17,6 +23,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
+    sourceSets.main.java.srcDir(withPush ? 'src/push/java' : 'src/noPush/java')
     namespace "com.studysync.app"
     compileSdk flutter.compileSdkVersion
     ndkVersion flutter.ndkVersion
@@ -31,6 +38,7 @@ android {
         applicationId "com.studysync.app"
         minSdkVersion flutter.minSdkVersion
         targetSdk flutter.targetSdkVersion
+        manifestPlaceholders.pushEnabled = withPush.toString()
         versionCode 1
         versionName "1.0.0"
         multiDexEnabled true
@@ -69,5 +77,8 @@ flutter {
 }
 
 dependencies {
+    if (withPush) {
+        implementation 'com.google.firebase:firebase-messaging:24.1.2'
+    }
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
 }

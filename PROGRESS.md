@@ -14,9 +14,9 @@ for deployment order, device registration and TURN configuration.
 | 2 Timer + app foundation | Done | Done (core) | Server-authoritative timer, midnight split, 3 modes, stats, plan, CSV. Foreground service + home widget **not wired** (see gaps) |
 | 3 Groups | Done | Done | Invite code, member time, studying-now, daily/weekly leaderboard, seed script |
 | 4 Pairs, streaks, chat lock | Done | Done | Mutual minimum consent, freeze, lazy + cron streak, server-side lock (423) |
-| 5 Chat | Done (relay + E2EE contract) | Text only | Send/edit/delete-for-everyone/reactions/pin/read/typing. Media and stickers: backend yes, app no. Key agreement: see gap |
+| 5 Chat | Done (relay + E2EE contract) | Text, attachments and stickers | Encrypted Cloudinary uploads and static WebP stickers |
 | 6 Stealth flow | n/a | Done (core) | Lock icon → quote → double tap → password → lock check. Decoy password. Auto-relock |
-| 7 Alarm calls | Signalling | Foreground audio | WebRTC voice, ringtone, mute, speaker, timeout and teardown. Background wakeup pending. |
+| 7 Alarm calls | Signalling | Foreground audio | WebRTC voice, ringtone, mute, speaker, timeout and teardown. Optional FCM wakeup needs device verification. |
 | 8 Security, APK, tunnel | Done | Done | helmet, zod everywhere, rate limits, ownership checks, share scripts. Release APK not built here |
 
 ## Known gaps (be honest with yourself)
@@ -28,11 +28,11 @@ for deployment order, device registration and TURN configuration.
 3. **Foreground service / live notification / home widget** are not wired.
    The timer keeps running on the server, so time is never lost, but the
    notification with live seconds is missing.
-4. **Drift offline cache** is declared but not used. Only the offline timer
-   queue (SharedPreferences) works.
-5. **FCM** is off (`ENABLE_PUSH=false`). Needs `google-services.json` plus
-   the Gradle google-services plugin. The server side is ready.
-6. **Media**: the app does not compress, encrypt or upload files yet.
+4. Offline storage is limited to the timer queue.
+5. Background calls require matching Firebase configuration, OS permissions
+   and two-device testing. See README.
+6. Media uploads require Cloudinary. Telegram imports use the backend bot
+   token and support static WebP packs only.
 
 ## How to resume
 

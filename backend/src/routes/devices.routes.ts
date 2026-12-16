@@ -40,8 +40,9 @@ devicesRouter.post(
   asyncHandler(async (req, res) => {
     const { userId } = auth(req);
     const body = req.body as z.infer<typeof pushSchema>;
+    if (body.deviceId !== auth(req).deviceId) throw new AppError(403, 'Token must belong to the current device');
     const result = await Device.updateOne(
-      { userId, deviceId: body.deviceId },
+      { userId, deviceId: body.deviceId, revoked: false },
       { $set: { fcmToken: body.fcmToken, lastActiveAt: new Date() } },
     );
     if (result.matchedCount === 0) throw new AppError(404, 'Unknown device');

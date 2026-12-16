@@ -1,61 +1,72 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { auth, requireAuth } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import { asyncHandler, validate } from '../middleware/validate';
 import { AppError } from '../services/errors';
 
 export const stickersRouter = Router();
 
-const importSchema = z.object({ botToken: z.string().min(10).max(200), setName: z.string().min(1).max(120) });
+const pack = z.object({ setName: z.string().regex(/^[A-Za-z0-9_]{1,120}$/) });
+const file = z.object({ fileId: z.string().regex(/^[A-Za-z0-9_-]{1,512}$/) });
+const maxBytes = 512 * 1024;
 
-interface TgFile {
-  file_id: string;
-  file_unique_id: string;
-  width?: number;
-  height?: number;
-  is_animated?: boolean;
-  is_video?: boolean;
-  thumbnail?: { file_id: string };
+function token(): string {
+  const value = process.env.TELEGRAM_BOT_TOKEN;
+  if (!value) throw new AppError(503, 'Telegram import is not configured');
+  return value;
 }
 
-/**
- * Uses the USER'S OWN bot token. The server never stores the token.
- * Returns sticker file ids plus a short-lived file URL. The client caches
- * stickers locally, so a re-import is rare.
- */
-stickersRouter.post(
-  '/import',
-  requireAuth,
-  validate(importSchema),
-  asyncHandler(async (req, res) => {
-    const { userId } = auth(req);
-    void userId;
-    const body = req.body as z.infer<typeof importSchema>;
-    const base = `https://api.telegram.org/bot${body.botToken}`;
+async function request(url: string) {
+  try {
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+    if (response.ok) return response;
+  } catch {
+    // Never propagate exception URLs containing the bot credential.
+  }
+  throw new AppError(502, 'Telegram could not load this pack or sticker');
+}
 
-    const setRes = await fetch(`${base}/getStickerSet?name=${encodeURIComponent(body.setName)}`);
-    const setJson = (await setRes.json()) as { ok: boolean; description?: string; result?: { name: string; title: string; stickers: TgFile[] } };
-    if (!setJson.ok || !setJson.result) throw new AppError(400, setJson.description ?? 'Telegram rejected the sticker set');
+interface Sticker {
+  file_id: string;
+  is_animated?: boolean;
+  is_video?: boolean;
+}
 
-    const stickers = setJson.result.stickers.slice(0, 120);
-    const urls = await Promise.all(
-      stickers.map(async (s) => {
-        try {
-          const fileRes = await fetch(`${base}/getFile?file_id=${encodeURIComponent(s.file_id)}`);
-          const fileJson = (await fileRes.json()) as { ok: boolean; result?: { file_path: string } };
-          if (!fileJson.ok || !fileJson.result) return { id: s.file_unique_id, url: null, animated: Boolean(s.is_animated), video: Boolean(s.is_video) };
-          return {
-            id: s.file_unique_id,
-            url: `https://api.telegram.org/file/bot${body.botToken}/${fileJson.result.file_path}`,
-            animated: Boolean(s.is_animated),
-            video: Boolean(s.is_video),
-          };
-        } catch {
-          return { id: s.file_unique_id, url: null, animated: Boolean(s.is_animated), video: Boolean(s.is_video) };
-        }
-      }),
-    );
+// Only send identifiers. Resolve the temporary download path on demand.
+stickersRouter.post('/import', requireAuth, validate(pack), asyncHandler(async (req, res) => {
+  const response = await request(`https://api.telegram.org/bot${token()}/getStickerSet?name=${encodeURIComponent(req.body.setName)}`);
+  const data = await response.json() as { result?: { title: string; stickers: Sticker[] } };
+  if (!data.result) throw new AppError(404, 'Pack not found');
+  const stickers = data.result.stickers.filter(s => !s.is_video && !s.is_animated).slice(0, 120);
+  res.json({ title: data.result.title, stickers: stickers.map(s => s.file_id) });
+}));
 
-    res.json({ name: setJson.result.name, title: setJson.result.title, stickers: urls });
-  }),
-);
+stickersRouter.post('/file', requireAuth, validate(file), asyncHandler(async (req, res) => {
+  const bot = token();
+  const info = await request(`https://api.telegram.org/bot${bot}/getFile?file_id=${encodeURIComponent(req.body.fileId)}`);
+  const data = await info.json() as { result?: { file_path?: string; file_size?: number } };
+  const path = data.result?.file_path;
+  if (!path || !/^stickers\/[A-Za-z0-9_-]+\.webp$/i.test(path) || (data.result?.file_size ?? 0) > maxBytes) {
+    throw new AppError(400, 'Only static WebP stickers are supported');
+  }
+  const blob = await request(`https://api.telegram.org/file/bot${bot}/${path}`);
+  const reader = blob.body?.getReader();
+  if (!reader) throw new AppError(502, 'Missing sticker data');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new AppError(413, 'Sticker too large');
+    }
+    chunks.push(value);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new AppError(400, 'Invalid sticker');
+  }
+  res.type('image/webp').send(bytes);
+}));

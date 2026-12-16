@@ -249,7 +249,9 @@ class ChatController extends StateNotifier<ChatState> {
         : state.copyWith(replyTo: message);
   }
 
-  Future<void> send(String text) async {
+  Future<void> send(String text) => sendPayload(text, 'text');
+
+  Future<void> sendPayload(String text, String kind) async {
     final String body = text.trim();
     if (body.isEmpty || state.conversationId.isEmpty) return;
     final String clientId = _uuid.v4();
@@ -259,6 +261,7 @@ class ChatController extends StateNotifier<ChatState> {
       clientId: clientId,
       createdAt: DateTime.now(),
       plaintext: body,
+      kind: kind,
       pending: true,
       replyToId: state.replyTo?.id,
     );
@@ -286,6 +289,7 @@ class ChatController extends StateNotifier<ChatState> {
           conversationId: conversation,
           clientId: item.clientId,
           text: item.plaintext!,
+          kind: item.kind,
           replyToId: item.replyToId);
       if (!mounted || state.conversationId != conversation) return;
       final id = result['message']['id'] as String;
@@ -324,7 +328,11 @@ class ChatController extends StateNotifier<ChatState> {
 
   Future<void> react(ChatMessage message, String emoji) async {
     if (message.id == message.clientId) return;
-    await _repo.react(message.id, emoji);
+    try {
+      await _repo.react(message.id, emoji);
+    } catch (e) {
+      if (mounted) _error(e);
+    }
   }
 
   Future<void> pinMessage(ChatMessage message) async {

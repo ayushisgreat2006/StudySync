@@ -16,8 +16,32 @@ or forward secrecy.
 Start a voice call from Pair or the chat header with both apps open and
 connected. Grant microphone access. Test on separate networks with TURN_URL,
 TURN_USERNAME and TURN_CREDENTIAL configured on the server for NAT traversal.
-Check mute, speaker, decline, timeout, and hangup from each side. Push wakeup
-when the app is closed and video calls are outside this implementation.
+Check mute, speaker, dismiss, timeout and hangup from each side. For the
+closed-app test configure Firebase below and allow notifications. Android
+may display a heads-up notification instead of opening the full-screen UI.
+Verify incoming calls with the second device unlocked, locked and offline.
+A force-stopped app cannot receive calls until reopened.
+
+### Gestures, attachments and stickers
+
+- Swipe horizontally between main tabs or use the bottom bar. The timer's
+  Subjects and To-do area keeps its own horizontal paging.
+- Swipe a message right to reply, double-tap to toggle a heart or hold to
+  choose a reaction. The system motion setting controls transitions.
+- Tap + to pick a photo, video, audio clip or document under 10 MB. Confirm
+  before sending. Files are encrypted locally with AES-GCM, uploaded as raw
+  ciphertext and referenced inside the encrypted device boxes. The recipient
+  taps to download and verify the file. Images open in the app. Other files
+  open in an Android viewer chosen by the user. Decrypted copies for external
+  viewing use the private app cache and are cleaned on a later launch after
+  an hour. Opening an external viewer locks the chat. Set a Cloudinary
+  retention policy because chat deletion does not purge remote uploads.
+- Tap the smiley, then Create to turn an image into a compressed static WebP
+  sticker. Tap to send or hold to remove. The device stores up to 24 custom
+  stickers per account. Paste a Telegram pack name or addstickers link to
+  browse one imported pack at a time. Up to 120 static stickers are available,
+  eight per page. Video and animated packs are skipped. Stickers travel inside
+  encrypted messages and do not require Cloudinary.
 
 - `backend/` — Node 20 + TypeScript, Express, Socket.IO, Mongoose on MongoDB Atlas M0, deployed on Render free.
 - `flutter/` — Flutter app, Material 3, Riverpod, go_router, Dio, socket_io_client.
@@ -92,13 +116,15 @@ Render Environment tab. That file is git-ignored.
 | Firebase Android config | same console → Project settings → Your apps → Android → `google-services.json` | Save as `flutter/android/app/google-services.json`. Not committed. |
 | Metered TURN (free tier) | https://www.metered.ca/tools/openrelay/ | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
 | Cloudinary | cloudinary.com → Dashboard → Account details | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and set `ENABLE_MEDIA=true` |
-| Telegram sticker bot token | @BotFather → your own bot → API token | Not stored on the server. The app sends it to `POST /stickers/import` per request. |
+| Telegram sticker bot token | @BotFather → your own bot → API token | Set `TELEGRAM_BOT_TOKEN` in the backend environment only. |
 
 STUN is free and needs no key: `stun:stun.l.google.com:19302`.
 
 Firebase is optional. With `FCM_SERVICE_ACCOUNT_JSON` empty, the server runs
-and logs `[fcm] disabled`. In the app, push is off unless you build with
-`--dart-define=ENABLE_PUSH=true` **and** add `google-services.json`.
+and logs `[fcm] disabled`. Gradle includes Firebase Messaging only if the
+Android config file exists at build time. Use the same Firebase project
+for both clients and the backend. Allow notifications and full-screen
+incoming calls in Android settings where available.
 
 ---
 
@@ -220,7 +246,7 @@ you close the share.
 | App says "Cannot reach the server" | Phone and PC on the same Wi-Fi, correct LAN IP, firewall rule added, backend running on `0.0.0.0:8080`. |
 | Socket connects, then drops | The free Render instance slept or the phone changed network. The app reconnects; pull to refresh. |
 | Build fails on `flutter_webrtc` | Remove that one line from `pubspec.yaml` for now; the app does not use it yet. |
-| `google-services.json is missing` | Either add the file, or build without `ENABLE_PUSH=true` (default). |
+| `google-services.json is missing` | Use the Android config from the same Firebase project, or omit it for foreground calls only. |
 | Gradle needs java 17 | In Android Studio: Settings → Build → Gradle → Gradle JDK → 17. |
 
 ---

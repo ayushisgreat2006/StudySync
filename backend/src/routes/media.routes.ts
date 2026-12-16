@@ -8,6 +8,7 @@ import { asyncHandler, validate } from '../middleware/validate';
 import { AppError } from '../services/errors';
 import { env } from '../config/env';
 import { getConversationForUser } from '../services/chat';
+import { assertChatUnlocked } from '../services/streak';
 
 export const mediaRouter = Router();
 
@@ -29,6 +30,7 @@ mediaRouter.post(
     if (!env.mediaEnabled) throw new AppError(503, 'Media is disabled on this server');
 
     // Pair check: only paired users may upload.
+    await assertChatUnlocked(new Types.ObjectId(userId));
     const { pair } = await getConversationForUser(userId);
 
     const timestamp = Math.floor(Date.now() / 1000);
@@ -38,7 +40,6 @@ mediaRouter.post(
       folder,
       public_id: publicId,
       timestamp,
-      resource_type: 'raw',
     };
     const toSign = Object.keys(params)
       .sort()

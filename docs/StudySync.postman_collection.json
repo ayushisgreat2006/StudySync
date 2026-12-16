@@ -462,7 +462,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"botToken\": \"YOUR_OWN_BOT_TOKEN\",\n  \"setName\": \"HotCherry\"\n}" },
+            "body": { "mode": "raw", "raw": "{\n  \"setName\": \"HotCherry\"\n}" },
             "url": "{{baseUrl}}/stickers/import"
           }
         }

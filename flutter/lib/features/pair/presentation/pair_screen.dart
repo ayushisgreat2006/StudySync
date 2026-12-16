@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/presentation/account_dialog.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/time_utils.dart';
 import '../../auth/application/auth_controller.dart';
@@ -189,62 +191,42 @@ class PairScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   lock.unlocked
-                      ? 'Minimum reached. Chat is open.'
+                      ? 'Chat is open today.'
                       : '${DurationFormat.compact(lock.remainingSeconds)} left before chat opens.',
                   style: theme.textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 28),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final bool? ok = await showDialog<bool>(
-                            context: context,
-                            builder: (BuildContext context) => AlertDialog(
-                              title: const Text('Change minimum'),
-                              content: const Text('Both of you must agree. Your partner must accept the new value.'),
-                              actions: <Widget>[
-                                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-                                TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Agree')),
-                              ],
-                            ),
-                          );
-                          if (ok == true) {
-                            await ref.read(pairRepositoryProvider).proposeMinimum(lock.minMinutes);
-                            _reload(ref);
-                          }
-                        },
-                        child: Text('Minimum ${lock.minMinutes} min'),
-                      ),
-                    ),
-                  ],
+                OutlinedButton.icon(
+                  onPressed: () => editAccount(context, ref, goal: true, minutes: lock.minMinutes),
+                  icon: const Icon(Icons.flag_outlined),
+                  label: Text('Edit my goal · ${lock.minMinutes} min'),
                 ),
-                if (pair.pendingMin != null) ...<Widget>[
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              'New minimum ${pair.pendingMin} min needs your agreement.',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              await ref.read(pairRepositoryProvider).acceptMinimum();
-                              _reload(ref);
-                            },
-                            child: const Text('Agree'),
-                          ),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.lock_open_rounded),
+                  label: const Text('Unlock partner chat today'),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: Text('Unlock chat for ${pair.partner?.displayName ?? "your partner"}?'),
+                        content: const Text('They can chat until their local midnight. Study time and streaks stay unchanged.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlock')),
                         ],
                       ),
-                    ),
-                  ),
-                ],
+                    );
+                    if (confirmed != true || !context.mounted) return;
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await ref.read(pairRepositoryProvider).unlockPartner();
+                      if (context.mounted) messenger.showSnackBar(const SnackBar(content: Text('Partner chat unlocked for today')));
+                    } on ApiException catch (e) {
+                      if (context.mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                    }
+                  },
+                ),
                 const SizedBox(height: 24),
                 Row(
                   children: <Widget>[

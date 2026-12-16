@@ -86,10 +86,14 @@ timerRouter.post(
 timerRouter.post(
   '/stop',
   requireAuth,
+  validate(z.object({
+    timerId: z.string().regex(/^[a-f0-9]{24}$/i),
+    stoppedAtMs: z.number().int().positive(),
+  }).or(z.object({}).strict()).default({})),
   asyncHandler(async (req, res) => {
     const { userId } = auth(req);
     const now = Date.now();
-    const result = await stopTimer(userId, now, 'server');
+    const result = await stopTimer(userId, Math.min(req.body.stoppedAtMs ?? now, now), 'server', req.body.timerId);
     res.json({ ok: true, result, serverNow: now });
   }),
 );

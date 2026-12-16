@@ -2,7 +2,9 @@ import { Router } from 'express';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
-import { Device, User } from '../models';
+import { activePairOf } from '../services/streak';
+import { Types } from 'mongoose';
+import { Device, Pair, User } from '../models';
 import { asyncHandler, validate } from '../middleware/validate';
 import { auth, requireAuth } from '../middleware/auth';
 import { AppError } from '../services/errors';
@@ -187,9 +189,10 @@ authRouter.get(
 );
 
 const updateMeSchema = z.object({
-  displayName: z.string().min(1).max(40).optional(),
+  displayName: z.string().trim().min(1).max(40).optional(),
+  email: z.string().trim().email().max(160).toLowerCase().optional(),
   timezone: z.string().max(60).optional(),
-  dailyGoalMinutes: z.number().int().min(0).max(1440).optional(),
+  dailyGoalMinutes: z.number().int().min(10).max(1440).optional(),
   settings: z
     .object({
       theme: z.enum(['dark', 'light', 'system']).optional(),
@@ -209,6 +212,7 @@ authRouter.patch(
     const { userId } = auth(req);
     const body = req.body as z.infer<typeof updateMeSchema>;
     const patch: Record<string, unknown> = {};
+    if (body.email) patch.email = body.email;
     if (body.displayName) patch.displayName = body.displayName;
     if (body.timezone && isValidTimezone(body.timezone)) patch.timezone = body.timezone;
     if (body.dailyGoalMinutes !== undefined) patch.dailyGoalMinutes = body.dailyGoalMinutes;
@@ -217,8 +221,23 @@ authRouter.patch(
         if (v !== undefined) patch[`settings.${k}`] = v;
       }
     }
-    const user = await User.findByIdAndUpdate(userId, { $set: patch }, { new: true }).lean();
+    const user = await User.findByIdAndUpdate(userId, { $set: patch }, { new: true }).lean().catch((err: unknown) => {
+      if ((err as { code?: number }).code === 11000) throw new AppError(409, 'Email already in use');
+      throw err;
+    });
     if (!user) throw new AppError(404, 'User not found');
+    if (body.dailyGoalMinutes !== undefined) {
+      const pair = await activePairOf(new Types.ObjectId(userId));
+      if (pair) {
+        const isA = String(pair.userAId) === userId;
+        await Pair.updateOne({ _id: pair._id, status: 'active' }, { $set: {
+          [isA ? 'minDailyMinutes' : 'minDailyMinutesB']: body.dailyGoalMinutes,
+          pendingMinDailyMinutes: null, pendingMinuteChangeBy: null,
+        } });
+        emitToUser(String(isA ? pair.userBId : pair.userAId), 'pair:changed', { action: 'goal' });
+        emitToUser(userId, 'pair:changed', { action: 'goal' });
+      }
+    }
     res.json({ user: publicUser(user) });
   }),
 );

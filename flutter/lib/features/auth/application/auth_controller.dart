@@ -90,6 +90,11 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  Future<void> updateProfile(Map<String,dynamic> fields) async {
+    final user = await _repo.updateProfile(fields);
+    if (mounted && state.user?.id == user.id) state = state.copyWith(user: user);
+  }
+
   Future<void> logout() async {
     await _repo.logout();
     await _ref.read(socketServiceProvider).disconnect();

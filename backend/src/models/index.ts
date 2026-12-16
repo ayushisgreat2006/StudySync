@@ -288,6 +288,8 @@ export interface PairDoc extends Document {
   requestedBy: Types.ObjectId;
   minDailyMinutes: number;
   minDailyMinutesB: number;
+  unlockDateA?: string;
+  unlockDateB?: string;
   pendingMinDailyMinutes: number | null;
   pendingMinuteChangeBy: Types.ObjectId | null;
   streakCount: number;
@@ -305,6 +307,8 @@ const pairSchema = new Schema<PairDoc>(
     requestedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     minDailyMinutes: { type: Number, default: 180 },
     minDailyMinutesB: { type: Number, default: 180 },
+    unlockDateA: String,
+    unlockDateB: String,
     pendingMinDailyMinutes: { type: Number, default: null },
     pendingMinuteChangeBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     streakCount: { type: Number, default: 0 },

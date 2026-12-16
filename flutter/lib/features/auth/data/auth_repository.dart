@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/secure_store.dart';
 import 'auth_models.dart';
@@ -23,7 +25,7 @@ class AuthRepository {
       'device': _devicePayload(deviceId),
     });
     await _persist(res);
-    return AppUser.fromJson(Map<String, dynamic>.from(res['user'] as Map));
+    return _remember(res);
   }
 
   Future<AppUser> register({
@@ -43,7 +45,7 @@ class AuthRepository {
       'device': _devicePayload(deviceId),
     });
     await _persist(res);
-    return AppUser.fromJson(Map<String, dynamic>.from(res['user'] as Map));
+    return _remember(res);
   }
 
   Future<void> _persist(Map<String, dynamic> res) async {
@@ -55,13 +57,38 @@ class AuthRepository {
     );
   }
 
+  Future<AppUser> updateProfile(Map<String,dynamic> fields) async {
+    final res = await _api.patch('/auth/me', body: fields);
+    return _remember(res);
+  }
+
+  Future<AppUser> _remember(Map<String, dynamic> res) async {
+    final user = AppUser.fromJson(Map<String, dynamic>.from(res['user'] as Map));
+    await _store.saveProfile(jsonEncode({
+      'id': user.id, 'email': user.email, 'username': user.username,
+      'displayName': user.displayName, 'timezone': user.timezone,
+      'dailyGoalMinutes': user.dailyGoalMinutes,
+    }));
+    return user;
+  }
+
   Future<AppUser?> me() async {
     final String? token = await _store.accessToken();
     if (token == null || token.isEmpty) return null;
     try {
       final Map<String, dynamic> res = await _api.get('/auth/me');
-      return AppUser.fromJson(Map<String, dynamic>.from(res['user'] as Map));
-    } on ApiException {
+      return await _remember(res);
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) await _store.clearSession();
+      // Only restore a prior session on a transport outage. An auth
+      // rejection must still lead to sign-in.
+      if (e.statusCode == 0 || e.statusCode >= 500) {
+        final raw = await _store.profile();
+        if (raw != null) {
+          final user = AppUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+          if (user.id == await _store.userId()) return user;
+        }
+      }
       return null;
     }
   }

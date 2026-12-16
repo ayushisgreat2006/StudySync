@@ -96,3 +96,17 @@ export async function sendGeneric(userId: string, title: string, body: string, d
 export async function sendChatReminder(userId: string): Promise<void> {
   await sendGeneric(userId, 'Study reminder', 'You have an unread message in your study room.');
 }
+
+/** Clear stale ringing notifications when any device answers or ends the call. */
+export async function stopAlarmCall(userId: string, callId: string): Promise<void> {
+  if (!messaging) return;
+  try {
+    const tokens = await tokensOfUser(userId);
+    if (tokens.length) await messaging.sendEachForMulticast({
+      tokens, data: { type: 'alarm_stop', callId },
+      android: { priority: 'high', ttl: 45000 },
+    });
+  } catch {
+    // Notifications also expire locally.
+  }
+}

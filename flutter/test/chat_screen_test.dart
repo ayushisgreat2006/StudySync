@@ -35,6 +35,12 @@ class _Chat extends ChatController {
   bool isMine(ChatMessage message) => message.senderId == 'me';
   @override
   void onTypingChanged() {}
+  String? reacted;
+  @override
+  Future<void> react(ChatMessage message, String emoji) async {
+    reacted = emoji;
+  }
+
   String? sent;
   @override
   Future<void> send(String text) async {
@@ -56,6 +62,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Chapter 2?'), findsNWidgets(2));
       expect(find.text('Not sent · Retry'), findsOneWidget);
+      final incoming = find.text('Chapter 2?').last;
+      await tester.tap(incoming);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(incoming);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(chat.reacted, '❤️');
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 760));
+      await tester.drag(incoming, const Offset(112, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Chapter 2?'), findsNWidgets(3));
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Attach'));
+      await tester.pumpAndSettle();
+      expect(find.text('Audio'), findsOneWidget);
+      expect(find.text('Video'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Ready');
       await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();

@@ -79,6 +79,7 @@ callsRouter.get(
         video: call.video,
         status: call.status,
         startedAt: call.startedAt,
+        ringSeconds: Math.max(0, Math.ceil((call.expiresAt.getTime() - Date.now()) / 1000)),
         answeredAt: call.answeredAt,
         endedAt: call.endedAt,
       },

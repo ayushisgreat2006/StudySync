@@ -22,9 +22,12 @@ class ChatCrypto {
   static const int _tagBits = 128;
 
   late nacl.PrivateKey _private;
+  // Keep a small per-chat cache of shared keys. Each encryption still uses a fresh nonce.
+  final _boxes = <String, nacl.Box>{};
   final _legacyKeys = <String, Uint8List>{};
 
   Future<String> initialize(String userId) async {
+    _boxes.clear();
     final name = 'ss.box.v1.$userId';
     final saved = await _storage.read(key: name);
     _private = saved == null
@@ -39,9 +42,14 @@ class ChatCrypto {
 
   String get publicKey => base64Encode(_private.publicKey.asTypedList);
 
-  nacl.Box _box(String peer) => nacl.Box(
-      myPrivateKey: _private,
-      theirPublicKey: nacl.PublicKey(base64Decode(peer)));
+  nacl.Box _box(String peer) {
+    final cached = _boxes[peer];
+    if (cached != null) return cached;
+    if (_boxes.length >= 8) _boxes.remove(_boxes.keys.first);
+    return _boxes[peer] = nacl.Box(
+        myPrivateKey: _private,
+        theirPublicKey: nacl.PublicKey(base64Decode(peer)));
+  }
 
   Map<String, dynamic> sealFor(String peer, String deviceId,
       String conversationId, String clientId, String text) {

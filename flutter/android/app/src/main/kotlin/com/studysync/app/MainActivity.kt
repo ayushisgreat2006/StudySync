@@ -21,9 +21,17 @@ class MainActivity : FlutterActivity() {
     private val secureChannel = "studysync/secure"
     private val alarmChannel = "studysync/alarm"
     private var mediaPlayer: MediaPlayer? = null
+    private var attachments: Attachments? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        attachments?.onResult(requestCode, resultCode, data)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        attachments = Attachments(this, flutterEngine.dartExecutor.binaryMessenger)
+        CallNotice.bind(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, secureChannel).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -101,11 +109,18 @@ class MainActivity : FlutterActivity() {
                         else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                     mediaPlayer = MediaPlayer().apply {
+                        setAudioAttributes(android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                         setDataSource(applicationContext, uri)
                         isLooping = true
                         setVolume(1.0f, 1.0f)
-                        prepare()
-                        start()
+                        setOnPreparedListener { if (mediaPlayer === it) it.start() }
+                        setOnErrorListener { player, _, _ ->
+                            if (mediaPlayer === player) stopAlarm()
+                            true
+                        }
+                        prepareAsync()
                     }
                     result.success(true)
                 }
@@ -132,19 +147,34 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun stopAlarm() {
-        mediaPlayer?.run { if (isPlaying) stop(); release() }
+        val previous = mediaPlayer
         mediaPlayer = null
+        previous?.release()
     }
 
     override fun onDestroy() {
+        CallNotice.detach();
         stopAlarm()
         super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Keep the alarm call screen usable over the lock screen.
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
+        CallNotice.handle(this, intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        CallNotice.handle(this, intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallNotice.visible = true
+    }
+
+    override fun onPause() {
+        CallNotice.visible = false
+        super.onPause()
     }
 }

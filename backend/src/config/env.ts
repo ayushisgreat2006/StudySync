@@ -33,7 +33,7 @@ export const env = {
     return this.fcmServiceAccountJson.trim().length > 0;
   },
   get mediaEnabled(): boolean {
-    return this.enableMedia && this.cloudinaryCloudName.length > 0;
+    return this.enableMedia && Boolean(this.cloudinaryCloudName && this.cloudinaryApiKey && this.cloudinaryApiSecret);
   },
 };
 

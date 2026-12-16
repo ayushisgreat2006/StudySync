@@ -90,7 +90,8 @@ Errors look like:
 | GET | `/calls/ice-servers` | – | Google STUN + TURN from env |
 | POST | `/calls/invite` | video | REST fallback: creates a ringing call + FCM |
 | GET | `/calls/:id` | – | Call status |
-| POST | `/stickers/import` | botToken, setName | Telegram `getStickerSet` using YOUR bot |
+| POST | `/stickers/import` | setName | Static sticker IDs via the server bot |
+| POST | `/stickers/file` | fileId | Static WebP bytes, up to 512 KiB |
 
 ## Socket events
 

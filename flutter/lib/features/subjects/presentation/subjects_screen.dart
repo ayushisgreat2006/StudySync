@@ -13,7 +13,7 @@ class SubjectsScreen extends ConsumerStatefulWidget {
 
 class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
   static const List<String> _palette = <String>[
-    '#FFFFFF',
+    '#298D79',
     '#FF4D4D',
     '#FF9F1C',
     '#FFD166',

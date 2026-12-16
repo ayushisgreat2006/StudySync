@@ -62,6 +62,7 @@ export interface DeviceDoc extends Document {
   platform: string;
   appVersion: string;
   fcmToken: string | null;
+  chatPublicKey?: string;
   refreshTokenHash: string | null;
   revoked: boolean;
   lastActiveAt: Date;
@@ -76,6 +77,7 @@ const deviceSchema = new Schema<DeviceDoc>(
     platform: { type: String, default: 'android' },
     appVersion: { type: String, default: '' },
     fcmToken: { type: String, default: null },
+    chatPublicKey: { type: String, select: false },
     refreshTokenHash: { type: String, default: null, select: false },
     revoked: { type: Boolean, default: false },
     lastActiveAt: { type: Date, default: Date.now },

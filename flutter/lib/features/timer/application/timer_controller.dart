@@ -55,7 +55,8 @@ class TimerUiState {
   }
 }
 
-final StateNotifierProvider<TimerController, TimerUiState> timerControllerProvider =
+final StateNotifierProvider<TimerController, TimerUiState>
+    timerControllerProvider =
     StateNotifierProvider<TimerController, TimerUiState>((Ref ref) {
   final TimerController controller = TimerController(
     ref.watch(timerRepositoryProvider),
@@ -75,18 +76,32 @@ class TimerController extends StateNotifier<TimerUiState> {
 
   Future<void> init() async {
     await _refresh();
-    _socketSub = _ref.read(socketServiceProvider).events.listen((Map<String, dynamic> message) {
+    if (!mounted) return;
+    _socketSub = _ref
+        .read(socketServiceProvider)
+        .events
+        .listen((Map<String, dynamic> message) {
       final String event = message['event'] as String? ?? '';
-      if (event.startsWith('timer:') || event == 'stats:updated') {
-        _refresh();
-      }
+      if (!event.startsWith('timer:')) return;
+      final data = message['data'] as Map;
+      if (!data.containsKey('timer')) return;
+      final raw = data['timer'];
+      final next =
+          raw is Map && raw['active'] != false && event != 'timer:stopped'
+              ? _repo.parseTimer(Map<String, dynamic>.from(raw))
+              : null;
+      state = state.copyWith(
+          snapshot: next,
+          clearTimer: next == null,
+          loading: false,
+          clearError: true);
     });
     _startTicker();
   }
 
   void _startTicker() {
     _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       final TimerSnapshot? s = state.snapshot;
       if (s != null && s.isRunning) {
         state = state.copyWith(tick: state.tick + 1);
@@ -107,6 +122,7 @@ class TimerController extends StateNotifier<TimerUiState> {
     try {
       final (TimerSnapshot?, int) result = await _repo.active();
       final int queued = await _repo.queueLength();
+      if (!mounted) return;
       state = state.copyWith(
         snapshot: result.$1,
         loading: false,
@@ -118,7 +134,7 @@ class TimerController extends StateNotifier<TimerUiState> {
         await _repo.flushQueue();
       }
     } on ApiException catch (e) {
-      state = state.copyWith(loading: false, error: e.message);
+      if (mounted) state = state.copyWith(loading: false, error: e.message);
     }
   }
 
@@ -130,11 +146,16 @@ class TimerController extends StateNotifier<TimerUiState> {
     state = state.copyWith(subjectId: subjectId, clearError: true);
   }
 
-  Future<void> start({String? subjectId, TimerMode? mode, int? targetMinutes}) async {
+  Future<void> start(
+      {String? subjectId, TimerMode? mode, int? targetMinutes}) async {
     final TimerMode useMode = mode ?? state.mode;
     final int target = targetMinutes ?? state.targetMinutes;
     final String? useSubject = subjectId ?? state.subjectId;
-    state = state.copyWith(mode: useMode, targetMinutes: target, subjectId: useSubject, clearError: true);
+    state = state.copyWith(
+        mode: useMode,
+        targetMinutes: target,
+        subjectId: useSubject,
+        clearError: true);
     try {
       final TimerSnapshot? snapshot = await _repo.start(
         mode: useMode,
@@ -151,20 +172,25 @@ class TimerController extends StateNotifier<TimerUiState> {
     final TimerSnapshot? snapshot = state.snapshot;
     if (snapshot == null) return;
     try {
-      final TimerSnapshot? next = snapshot.isRunning ? await _repo.pause() : await _repo.resume();
+      final TimerSnapshot? next =
+          snapshot.isRunning ? await _repo.pause() : await _repo.resume();
       state = state.copyWith(snapshot: next);
     } on ApiException catch (e) {
       state = state.copyWith(error: e.message);
     }
   }
 
+  bool _stopping = false;
   Future<void> stop() async {
+    if (_stopping) return;
+    _stopping = true;
     try {
       await _repo.stop();
       state = state.copyWith(clearTimer: true);
-      await _refresh();
     } on ApiException catch (e) {
       state = state.copyWith(error: e.message);
+    } finally {
+      _stopping = false;
     }
   }
 

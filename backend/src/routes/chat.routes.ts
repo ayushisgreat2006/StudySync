@@ -54,6 +54,7 @@ chatRouter.get(
   asyncHandler(async (req, res) => {
     const { userId, deviceId } = auth(req);
     const result = await listMessages(userId, deviceId, {
+      after: typeof req.query.after === 'string' ? req.query.after : undefined,
       before: typeof req.query.before === 'string' ? req.query.before : undefined,
       limit: Number(req.query.limit ?? 40),
       query: typeof req.query.q === 'string' ? req.query.q : undefined,

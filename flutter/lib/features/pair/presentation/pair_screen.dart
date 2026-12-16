@@ -5,7 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/time_utils.dart';
 import '../../auth/application/auth_controller.dart';
-import '../../auth/presentation/devices_screen.dart';
+import '../../../core/config/app_config.dart';
+import '../../calls/application/call_controller.dart';
 import '../data/pair_repository.dart';
 
 class PairScreen extends ConsumerWidget {
@@ -161,8 +162,11 @@ class PairScreen extends ConsumerWidget {
                         Text('DAY STREAK', style: theme.textTheme.labelSmall),
                       ],
                     ),
-                    const Spacer(),
-                    Text(pair.partner?.displayName ?? '', style: theme.textTheme.titleLarge),
+                    const SizedBox(width:12),
+                    Expanded(child:Text(pair.partner?.displayName ?? '', maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.end,style: theme.textTheme.titleLarge)),
+                    if(AppConfig.enableCalls && pair.partner!=null)
+                      IconButton(tooltip:'Voice call',icon:const Icon(Icons.call_outlined),
+                        onPressed:()=>ref.read(callControllerProvider).start(pair.partner!.displayName)),
                   ],
                 ),
                 const SizedBox(height: 28),

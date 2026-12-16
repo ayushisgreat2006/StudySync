@@ -43,7 +43,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final Duration offset = DateTime.now().timeZoneOffset;
     if (offset == Duration.zero) return 'UTC';
     final int hours = offset.inHours;
-    final int minutes = offset.inMinutes.abs() % 60;
     return 'Etc/GMT${hours >= 0 ? '-' : '+'}$hours';
     // The backend validates the zone and falls back to UTC if unknown.
   }

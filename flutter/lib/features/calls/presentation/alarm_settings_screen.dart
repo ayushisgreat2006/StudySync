@@ -71,7 +71,6 @@ class _AlarmSettingsScreenState extends State<AlarmSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Alarm tone')),
       body: SafeArea(

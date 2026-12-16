@@ -1,25 +1,10 @@
 # StudySync — build progress
 
-Last update: 2026-12-14
+Updated 2026-12-16
 
-## Read this first
-
-**No command in this repo was run.** This build machine has no shell: every
-terminal call failed with "Bash is required but was not found on this Windows
-system". So `flutter pub get`, `flutter analyze`, `flutter test`,
-`flutter build apk` and `npm run build`/`npm test` have **not** been executed,
-and **nothing is committed** (git also needs the shell).
-
-What that means:
-
-- The code was written and checked by reading, not by compiling.
-- Expect a small number of analyzer or type errors on the first run.
-- The commands below are the exact checks to run. Fix the first error, rerun,
-  repeat. Then commit.
-
-The repo you described (Module 1 done, partial Module 2) was **empty** on
-disk. So everything here was written from scratch, including the auth and
-device layer. There was nothing to audit.
+The backend builds and the automated backend and Flutter tests run. Android
+release builds and end-to-end audio still need device verification. See README
+for deployment order, device registration and TURN configuration.
 
 ## Status by phase
 
@@ -31,21 +16,15 @@ device layer. There was nothing to audit.
 | 4 Pairs, streaks, chat lock | Done | Done | Mutual minimum consent, freeze, lazy + cron streak, server-side lock (423) |
 | 5 Chat | Done (relay + E2EE contract) | Text only | Send/edit/delete-for-everyone/reactions/pin/read/typing. Media and stickers: backend yes, app no. Key agreement: see gap |
 | 6 Stealth flow | n/a | Done (core) | Lock icon → quote → double tap → password → lock check. Decoy password. Auto-relock |
-| 7 Alarm calls | Done (backend) | Partial | Backend signalling/ICE/FCM exist. Flutter now has alarm call UI: black/white full-screen alarm screen (huge clock, "Wake up", Accept/Dismiss), outgoing "Calling..." screen, in-call screen (elapsed timer, mute/speaker/end). Local "Test alarm call" demo via the timer menu. WebRTC not wired yet (flutter_webrtc commented out). Android native alarm (full-screen intent, FCM data handling, foreground service) not implemented. |
+| 7 Alarm calls | Signalling | Foreground audio | WebRTC voice, ringtone, mute, speaker, timeout and teardown. Background wakeup pending. |
 | 8 Security, APK, tunnel | Done | Done | helmet, zod everywhere, rate limits, ownership checks, share scripts. Release APK not built here |
 
 ## Known gaps (be honest with yourself)
 
-1. **Signal protocol is not implemented.** Chat payloads are encrypted with
-   AES-256-GCM, and the key lives in the Android Keystore. The server only
-   ever stores ciphertext, so the API is ready for libsignal. But there is no
-   X3DH key agreement or Double Ratchet yet, which means **no forward
-   secrecy** and **no key exchange between two phones**. Two devices cannot
-   read each other's messages until that step is added. Do not call this
-   end-to-end encrypted yet; call it "server-blind".
-2. **Mobile call UI missing.** `flutter_webrtc` is in `pubspec.yaml` but not
-   used. The alarm screen, ringtone, full-screen intent and ICE plumbing on
-   the phone still need writing.
+1. New messages use NaCl boxes with server-distributed device public keys.
+   No forward secrecy or out-of-band verification. Old AES messages still
+   need their original key. New devices cannot decrypt previous history.
+2. Test audio routing and network traversal between phones before release.
 3. **Foreground service / live notification / home widget** are not wired.
    The timer keeps running on the server, so time is never lost, but the
    notification with live seconds is missing.

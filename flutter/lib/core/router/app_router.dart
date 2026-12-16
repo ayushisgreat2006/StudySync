@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,8 +8,6 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/calls/presentation/alarm_call_screen.dart';
 import '../../features/calls/presentation/alarm_settings_screen.dart';
 import '../../features/focus/presentation/allowed_apps_screen.dart';
-import '../../features/calls/presentation/calling_screen.dart';
-import '../../features/calls/presentation/in_call_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/chat/presentation/chat_screen.dart';
 import '../../features/groups/presentation/group_screen.dart';
@@ -31,7 +28,10 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
     refreshListenable: _AuthListenable(ref),
     redirect: (BuildContext context, GoRouterState state) {
       final AuthState auth = ref.read(authControllerProvider);
-      if (auth.status == AuthStatus.loading) return null;
+      if (auth.status == AuthStatus.loading)
+        return state.matchedLocation == '/loading' ? null : '/loading';
+      if (state.matchedLocation == '/loading')
+        return auth.status == AuthStatus.signedIn ? '/' : '/login';
       final bool signedIn = auth.status == AuthStatus.signedIn;
       final String location = state.matchedLocation;
       final bool onAuth = location == '/login' || location == '/register';
@@ -40,34 +40,74 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       return null;
     },
     routes: <RouteBase>[
-      GoRoute(path: '/login', builder: (BuildContext c, GoRouterState s) => const LoginScreen()),
-      GoRoute(path: '/register', builder: (BuildContext c, GoRouterState s) => const RegisterScreen()),
-      GoRoute(path: '/devices', builder: (BuildContext c, GoRouterState s) => const DevicesScreen()),
-      GoRoute(path: '/subjects', builder: (BuildContext c, GoRouterState s) => const SubjectsScreen()),
-      GoRoute(path: '/focus', builder: (BuildContext c, GoRouterState s) => const QuoteScreen()),
-      GoRoute(path: '/chat', builder: (BuildContext c, GoRouterState s) => const ChatScreen()),
-      GoRoute(path: '/alarm-call', builder: (BuildContext c, GoRouterState s) => const AlarmCallScreen()),
-      GoRoute(path: '/alarm-settings', builder: (BuildContext c, GoRouterState s) => const AlarmSettingsScreen()),
-      GoRoute(path: '/allowed-apps', builder: (BuildContext c, GoRouterState s) => const AllowedAppsScreen()),
-      GoRoute(path: '/calling', builder: (BuildContext c, GoRouterState s) => const CallingScreen()),
-      GoRoute(path: '/in-call', builder: (BuildContext c, GoRouterState s) => const InCallScreen()),
+      GoRoute(
+          path: '/loading',
+          builder: (c, s) =>
+              const Scaffold(body: Center(child: CircularProgressIndicator()))),
+      GoRoute(
+          path: '/login',
+          builder: (BuildContext c, GoRouterState s) => const LoginScreen()),
+      GoRoute(
+          path: '/register',
+          builder: (BuildContext c, GoRouterState s) => const RegisterScreen()),
+      GoRoute(
+          path: '/devices',
+          builder: (BuildContext c, GoRouterState s) => const DevicesScreen()),
+      GoRoute(
+          path: '/subjects',
+          builder: (BuildContext c, GoRouterState s) => const SubjectsScreen()),
+      GoRoute(
+          path: '/focus',
+          builder: (BuildContext c, GoRouterState s) => const QuoteScreen()),
+      GoRoute(
+          path: '/chat',
+          builder: (BuildContext c, GoRouterState s) => const ChatScreen()),
+      GoRoute(
+          path: '/alarm-call',
+          builder: (BuildContext c, GoRouterState s) =>
+              const AlarmCallScreen()),
+      GoRoute(
+          path: '/alarm-settings',
+          builder: (BuildContext c, GoRouterState s) =>
+              const AlarmSettingsScreen()),
+      GoRoute(
+          path: '/allowed-apps',
+          builder: (BuildContext c, GoRouterState s) =>
+              const AllowedAppsScreen()),
       StatefulShellRoute.indexedStack(
-        builder: (BuildContext c, GoRouterState s, StatefulNavigationShell shell) => AppShell(navigationShell: shell),
+        builder:
+            (BuildContext c, GoRouterState s, StatefulNavigationShell shell) =>
+                AppShell(navigationShell: shell),
         branches: <StatefulShellBranch>[
           StatefulShellBranch(routes: <RouteBase>[
-            GoRoute(path: '/', builder: (BuildContext c, GoRouterState s) => const TimerScreen()),
+            GoRoute(
+                path: '/',
+                builder: (BuildContext c, GoRouterState s) =>
+                    const TimerScreen()),
           ]),
           StatefulShellBranch(routes: <RouteBase>[
-            GoRoute(path: '/plan', builder: (BuildContext c, GoRouterState s) => const PlanScreen()),
+            GoRoute(
+                path: '/plan',
+                builder: (BuildContext c, GoRouterState s) =>
+                    const PlanScreen()),
           ]),
           StatefulShellBranch(routes: <RouteBase>[
-            GoRoute(path: '/stats', builder: (BuildContext c, GoRouterState s) => const StatsScreen()),
+            GoRoute(
+                path: '/stats',
+                builder: (BuildContext c, GoRouterState s) =>
+                    const StatsScreen()),
           ]),
           StatefulShellBranch(routes: <RouteBase>[
-            GoRoute(path: '/group', builder: (BuildContext c, GoRouterState s) => const GroupScreen()),
+            GoRoute(
+                path: '/group',
+                builder: (BuildContext c, GoRouterState s) =>
+                    const GroupScreen()),
           ]),
           StatefulShellBranch(routes: <RouteBase>[
-            GoRoute(path: '/pair', builder: (BuildContext c, GoRouterState s) => const PairScreen()),
+            GoRoute(
+                path: '/pair',
+                builder: (BuildContext c, GoRouterState s) =>
+                    const PairScreen()),
           ]),
         ],
       ),

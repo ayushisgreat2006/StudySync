@@ -71,23 +71,25 @@ export async function sendMessage(
   input: SendMessageInput,
   now = Date.now(),
 ): Promise<{ message: ReturnType<typeof view>; conversationId: string; pairId: string }> {
-  const lock = await assertChatUnlocked(new Types.ObjectId(userId), now);
+  await assertChatUnlocked(new Types.ObjectId(userId), now);
   const { conversation, pair } = await getConversationForUser(userId);
 
-  const existing = await Message.findOne({ conversationId: conversation._id, clientId: input.clientId });
+  const [existing, devices] = await Promise.all([
+    Message.findOne({ conversationId: conversation._id, clientId: input.clientId }),
+    Device.find({ userId: { $in: [pair.userAId, pair.userBId] }, revoked: false })
+      .select('userId deviceId +chatPublicKey').lean(),
+  ]);
   if (existing) {
     return { message: view(existing, userId, deviceId), conversationId: String(conversation._id), pairId: String(pair._id) };
   }
 
-  // Every device of both users needs its own envelope.
-  const deviceIds = await Device.find({
-    userId: { $in: [pair.userAId, pair.userBId] },
-    revoked: false,
-  }).select('userId deviceId').lean();
-  const wanted = new Set(deviceIds.map((d) => `${d.userId}:${d.deviceId}`));
-  const unknown = input.envelopes.filter((e) => ![...wanted].some((w) => w.endsWith(`:${e.deviceId}`)));
-  if (unknown.length > 0) {
-    throw new AppError(400, 'Envelope for an unknown device', { devices: unknown.map((e) => e.deviceId) });
+  const recipients = new Map(devices.map(d => [d.deviceId, d]));
+  const sender = recipients.get(deviceId);
+  for (const e of input.envelopes) {
+    if (!recipients.has(e.deviceId)) throw new AppError(400, 'Unknown recipient device');
+    if (e.messageType === 4 && (!sender?.chatPublicKey || String(sender.userId) !== userId || sender.chatPublicKey !== e.iv)) {
+      throw new AppError(400, 'Register this device before sending');
+    }
   }
 
   const expiresAt = input.ttlSeconds && input.ttlSeconds > 0 ? new Date(now + input.ttlSeconds * 1000) : null;
@@ -100,7 +102,7 @@ export async function sendMessage(
     clientId: input.clientId,
     kind: input.kind,
     envelopes: input.envelopes.map((e) => ({
-      userId: [...wanted].find((w) => w.endsWith(`:${e.deviceId}`))?.split(':')[0] ?? userId,
+      userId: recipients.get(e.deviceId)!.userId,
       deviceId: e.deviceId,
       ciphertext: e.ciphertext,
       iv: e.iv,
@@ -135,7 +137,7 @@ export async function sendMessage(
 export async function listMessages(
   userId: string,
   deviceId: string,
-  opts: { before?: string; limit?: number; query?: string },
+  opts: { after?: string; before?: string; limit?: number; query?: string },
   now = Date.now(),
 ) {
   await assertChatUnlocked(new Types.ObjectId(userId), now);
@@ -147,6 +149,9 @@ export async function listMessages(
   };
   if (opts.before && Types.ObjectId.isValid(opts.before)) {
     filter._id = { $lt: new Types.ObjectId(opts.before) };
+  }
+  if (opts.after && Types.ObjectId.isValid(opts.after)) {
+    filter._id = { $gt: new Types.ObjectId(opts.after) };
   }
   const rows = await Message.find(filter).sort({ _id: -1 }).limit(limit);
   return {

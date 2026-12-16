@@ -28,31 +28,26 @@ statsRouter.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     const { userId } = auth(req);
-    const tz = await tzOf(userId);
-    const today = localDateKey(Date.now(), tz);
-    const user = await User.findById(userId).select('dailyGoalMinutes').lean();
+    const user = await User.findById(userId).select('dailyGoalMinutes timezone').lean();
+    const today = localDateKey(Date.now(), user?.timezone ?? 'UTC');
     const uid = new Types.ObjectId(userId);
 
     const week = lastNDateKeys(today, 7);
-    const [todayRows, weekRows, subjects] = await Promise.all([
-      Session.aggregate<{ _id: string; total: number }>([
-        { $match: { userId: uid, dateKey: today } },
-        { $group: { _id: '$dateKey', total: { $sum: '$seconds' } } },
-      ]),
+    const [subjectDocs, weekRows, subjects] = await Promise.all([
+      Subject.find({ userId }).select('name color icon').lean(),
       Session.aggregate<{ _id: string; total: number }>([
         { $match: { userId: uid, dateKey: { $in: week } } },
         { $group: { _id: '$dateKey', total: { $sum: '$seconds' } } },
       ]),
-      Session.aggregate<{ _id: Types.ObjectId | null; total: number }>([
+      Session.aggregate<{ _id: Types.ObjectId | null; total: number; today: number }>([
         { $match: { userId: uid, dateKey: { $gte: week[0] } } },
-        { $group: { _id: '$subjectId', total: { $sum: '$seconds' } } },
+        { $group: { _id: '$subjectId', total: { $sum: '$seconds' },
+          today: { $sum: { $cond: [{ $eq: ['$dateKey', today] }, '$seconds', 0] } } } },
       ]),
     ]);
-
-    const subjectDocs = await Subject.find({ userId }).select('name color icon').lean();
     const byId = new Map(subjectDocs.map((s) => [String(s._id), s]));
     const dayMap = new Map(weekRows.map((r) => [r._id, r.total]));
-    const todaySeconds = todayRows[0]?.total ?? 0;
+    const todaySeconds = dayMap.get(today) ?? 0;
     const goalSeconds = (user?.dailyGoalMinutes ?? 180) * 60;
 
     res.json({
@@ -66,6 +61,7 @@ statsRouter.get(
         name: s._id ? byId.get(String(s._id))?.name ?? 'Unknown' : 'No subject',
         color: s._id ? byId.get(String(s._id))?.color ?? '#888888' : '#888888',
         seconds: s.total,
+        todaySeconds: s.today,
       })),
     });
   }),

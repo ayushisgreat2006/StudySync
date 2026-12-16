@@ -50,20 +50,24 @@ class SocketService {
           .build(),
     );
 
-    socket.onConnect((_) {
+    // Wait for the server to finish joining user and conversation rooms.
+    socket.on('hello', (_) {
       _connection.add(true);
       // The server is the clock authority. Sync on every (re)connect.
-      socket.emitWithAck('timer:sync', <String, dynamic>{}, ack: (dynamic data) {
+      socket.emitWithAck('timer:sync', <String, dynamic>{},
+          ack: (dynamic data) {
         if (data is Map) {
           final dynamic now = data['serverNow'];
           if (now is int) clock.sync(now);
-          _events.add({'event': 'timer:sync', 'data': Map<String, dynamic>.from(data)});
+          _events.add(
+              {'event': 'timer:sync', 'data': Map<String, dynamic>.from(data)});
         }
       });
     });
 
     socket.onDisconnect((_) => _connection.add(false));
-    socket.onConnectError((dynamic err) => debugPrint('[socket] connect error: $err'));
+    socket.onConnectError(
+        (dynamic err) => debugPrint('[socket] connect error: $err'));
     socket.onError((dynamic err) => debugPrint('[socket] error: $err'));
 
     for (final String event in <String>[
@@ -97,10 +101,14 @@ class SocketService {
       'call:end',
     ]) {
       socket.on(event, (dynamic payload) {
-        clock.sync(DateTime.now().millisecondsSinceEpoch);
+        if (payload is Map && payload['serverNow'] is int) {
+          clock.sync(payload['serverNow'] as int);
+        }
         _events.add({
           'event': event,
-          'data': payload is Map ? Map<String, dynamic>.from(payload) : <String, dynamic>{'payload': payload},
+          'data': payload is Map
+              ? Map<String, dynamic>.from(payload)
+              : <String, dynamic>{'payload': payload},
         });
       });
     }
@@ -119,17 +127,25 @@ class SocketService {
   }
 
   Future<Map<String, dynamic>> emitAck(String event, [Object? data]) {
-    final Completer<Map<String, dynamic>> done = Completer<Map<String, dynamic>>();
+    final Completer<Map<String, dynamic>> done =
+        Completer<Map<String, dynamic>>();
     final io.Socket? socket = _socket;
     if (socket == null || !socket.connected) {
-      return Future<Map<String, dynamic>>.value(<String, dynamic>{'ok': false, 'error': {'message': 'Offline'}});
+      return Future<Map<String, dynamic>>.value(<String, dynamic>{
+        'ok': false,
+        'error': {'message': 'Offline'}
+      });
     }
-    socket.emitWithAck(event, data ?? <String, dynamic>{}, ack: (dynamic payload) {
+    socket.emitWithAck(event, data ?? <String, dynamic>{},
+        ack: (dynamic payload) {
       if (!done.isCompleted) {
-        done.complete(payload is Map ? Map<String, dynamic>.from(payload) : <String, dynamic>{'ok': false});
+        done.complete(payload is Map
+            ? Map<String, dynamic>.from(payload)
+            : <String, dynamic>{'ok': false});
       }
     });
-    return done.future.timeout(const Duration(seconds: 8), onTimeout: () => <String, dynamic>{'ok': false});
+    return done.future.timeout(const Duration(seconds: 8),
+        onTimeout: () => <String, dynamic>{'ok': false});
   }
 
   Future<void> disconnect() async {

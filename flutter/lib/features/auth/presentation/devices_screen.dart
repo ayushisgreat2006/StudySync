@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/providers.dart';
-import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import '../data/auth_models.dart';
-import '../data/auth_repository.dart';
 
 final FutureProvider<List<DeviceInfo>> devicesProvider = FutureProvider<List<DeviceInfo>>((Ref ref) {
   return ref.watch(authRepositoryProvider).devices();

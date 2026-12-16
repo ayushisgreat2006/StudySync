@@ -3,7 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 
-void main() {
+import 'package:shared_preferences/shared_preferences.dart';
+import 'core/theme/app_theme.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: StudySyncApp()));
+  final initial = readTheme(await SharedPreferences.getInstance());
+  runApp(ProviderScope(
+      overrides: [themeModeProvider.overrideWith((ref) => initial)],
+      child: const StudySyncApp()));
 }

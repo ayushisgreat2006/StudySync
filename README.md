@@ -1,7 +1,23 @@
 # StudySync
 
 A YPT-style study timer for Android, plus a hidden, server-blind chat for two
-paired users. Black and white only, big type, the timer is the home screen.
+paired users. The home screen tracks today's study time by subject. Tap a
+subject to start or pause it. The timer menu has an Appearance setting for
+system, light and dark mode.
+
+### Rolling out chat and voice calls
+
+Deploy the backend first, then update both phones. Each partner needs to open
+unlocked chat once to register a public key. New text messages use a NaCl box
+per registered device. Older messages still need the original local key.
+The key directory is trusted. There is no independent identity verification
+or forward secrecy.
+
+Start a voice call from Pair or the chat header with both apps open and
+connected. Grant microphone access. Test on separate networks with TURN_URL,
+TURN_USERNAME and TURN_CREDENTIAL configured on the server for NAT traversal.
+Check mute, speaker, decline, timeout, and hangup from each side. Push wakeup
+when the app is closed and video calls are outside this implementation.
 
 - `backend/` — Node 20 + TypeScript, Express, Socket.IO, Mongoose on MongoDB Atlas M0, deployed on Render free.
 - `flutter/` — Flutter app, Material 3, Riverpod, go_router, Dio, socket_io_client.

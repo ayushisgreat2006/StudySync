@@ -5,28 +5,11 @@ import { Call, Pair, User } from '../models';
 import { auth, requireAuth } from '../middleware/auth';
 import { asyncHandler, validate } from '../middleware/validate';
 import { AppError } from '../services/errors';
-import { env } from '../config/env';
 import { sendAlarmCall } from '../services/fcm';
 
 export const callsRouter = Router();
 
-/** Google STUN first, TURN from env only when configured. */
-callsRouter.get(
-  '/ice-servers',
-  requireAuth,
-  asyncHandler(async (_req, res) => {
-    const iceServers: { urls: string | string[]; username?: string; credential?: string }[] = [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-    ];
-    if (env.turnUrl) {
-      iceServers.push({ urls: env.turnUrl, username: env.turnUsername, credential: env.turnCredential });
-    }
-    res.json({ iceServers, ttlSeconds: 3600 });
-  }),
-);
-
-const inviteSchema = z.object({ video: z.boolean().default(false) });
+const inviteSchema = z.object({ video: z.literal(false).default(false) });
 
 /** REST fallback for call:invite. The socket path does the same work. */
 callsRouter.post(

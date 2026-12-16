@@ -440,7 +440,6 @@
     {
       "name": "Calls",
       "item": [
-        { "name": "ICE servers", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/calls/ice-servers" } },
         {
           "name": "Invite",
           "request": {

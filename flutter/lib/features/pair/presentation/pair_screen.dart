@@ -165,7 +165,7 @@ class PairScreen extends ConsumerWidget {
                     const SizedBox(width:12),
                     Expanded(child:Text(pair.partner?.displayName ?? '', maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.end,style: theme.textTheme.titleLarge)),
                     if(AppConfig.enableCalls && pair.partner!=null)
-                      IconButton(tooltip:'Voice call',icon:const Icon(Icons.call_outlined),
+                      IconButton(tooltip:'Send alarm',icon:const Icon(Icons.alarm_add_rounded),
                         onPressed:()=>ref.read(callControllerProvider).start(pair.partner!.displayName)),
                   ],
                 ),

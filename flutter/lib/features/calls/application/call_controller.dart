@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,7 +13,7 @@ import '../../../core/providers.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../auth/application/auth_controller.dart';
 
-enum CallPhase { idle, incoming, outgoing, connecting, connected, ended }
+enum CallPhase { idle, incoming, outgoing, ended }
 
 final callControllerProvider = ChangeNotifierProvider((ref) => CallController(
       ref.watch(socketServiceProvider),
@@ -40,7 +39,7 @@ class CallController extends ChangeNotifier {
     });
     _network = socket.connection.listen((up) {
       if (up && store != null) unawaited(_consumeNotice());
-      if (!up && active) finish('Connection lost', false);
+      if (!up && phase == CallPhase.outgoing) finish('Connection lost', false);
     });
   }
   static const _notices = MethodChannel('studysync/callNotice');
@@ -58,7 +57,7 @@ class CallController extends ChangeNotifier {
         await api.post('/devices/push-token',
             body: {'deviceId': device, 'fcmToken': token});
       }
-    } catch (_) {/* In-app calling does not require FCM. */}
+    } catch (_) {/* In-app alarms does not require FCM. */}
   }
 
   Future<void> _consumeNotice() async {
@@ -104,14 +103,9 @@ class CallController extends ChangeNotifier {
   bool get active => phase != CallPhase.idle && phase != CallPhase.ended;
   String name = '', reason = '';
   String? _id;
-  bool muted = false, speaker = false;
-  DateTime? since;
   int _generation = 0;
   Timer? _timeout;
-  RTCPeerConnection? _peer;
-  MediaStream? _local;
-  bool _remoteSet = false;
-  final _early = <RTCIceCandidate>[];
+  bool get sending => phase == CallPhase.outgoing && _id == null;
 
   void _set(CallPhase next) {
     phase = next;
@@ -147,94 +141,20 @@ class CallController extends ChangeNotifier {
     name = partner;
     _set(CallPhase.outgoing);
     final generation = _generation;
-    if (!await _prepare(generation)) return;
-    final ack = await socket.emitAck('call:invite', {'video': false});
-    if (generation != _generation) {
-      if (ack['ok'] == true) {
+    final ack = await socket.emitAck('call:invite', <String, dynamic>{});
+    if (generation != _generation || _disposed) {
+      if (ack['ok'] == true && socket.isConnected) {
         socket.emit('call:cancel', {'callId': ack['callId']});
       }
       return;
     }
-    if (ack['ok'] != true) {
-      finish('Unable to reach partner');
+    if (ack['ok'] != true || ack['callId'] is! String) {
+      finish('Could not send alarm', false);
       return;
     }
     _id = ack['callId'] as String;
-    _limit(45, 'No answer');
-  }
-
-  Future<void> accept() async {
-    if (phase != CallPhase.incoming) return;
-    _silence();
-    _notice('cancel', _id!);
-    _set(CallPhase.connecting);
-    final generation = _generation;
-    if (!await _prepare(generation)) return;
-    final ack = await socket.emitAck('call:accept', {'callId': _id});
-    if (generation != _generation) return;
-    if (ack['ok'] != true) {
-      finish('Call unavailable', false);
-      return;
-    }
-    if (phase == CallPhase.connecting) _limit(25, 'Could not connect');
-  }
-
-  Future<bool> _prepare(int generation) async {
-    try {
-      final permission = await Permission.microphone.request();
-      if (generation != _generation) return false;
-      if (!permission.isGranted) {
-        finish('Microphone access required');
-        return false;
-      }
-      final config = await api.get('/calls/ice-servers');
-      if (generation != _generation) return false;
-      final stream = await navigator.mediaDevices
-          .getUserMedia({'audio': true, 'video': false});
-      if (generation != _generation) {
-        await _release(stream, null);
-        return false;
-      }
-      _local = stream;
-      final pc =
-          await createPeerConnection({'iceServers': config['iceServers']});
-      if (generation != _generation) {
-        await pc.dispose();
-        return false;
-      }
-      _peer = pc;
-      pc.onIceCandidate = (ice) {
-        if (generation == _generation && ice.candidate != null) {
-          socket.emit('call:ice', {'callId': _id, 'ice': ice.toMap()});
-        }
-      };
-      pc.onConnectionState = (status) {
-        if (generation != _generation) return;
-        switch (status) {
-          case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
-            _timeout?.cancel();
-            since ??= DateTime.now();
-            _set(CallPhase.connected);
-            break;
-          case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-            _set(CallPhase.connecting);
-            _limit(10, 'Connection lost');
-            break;
-          case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
-            finish('Could not connect');
-            break;
-          default:
-            break;
-        }
-      };
-      for (final track in stream.getAudioTracks()) {
-        await pc.addTrack(track, stream);
-      }
-      return generation == _generation;
-    } catch (_) {
-      if (generation == _generation) finish('Audio setup failed');
-      return false;
-    }
+    _limit((ack['ringSeconds'] as int? ?? 45).clamp(1, 45), 'Alarm expired');
+    notifyListeners();
   }
 
   Future<void> _handle(String event, Map data) async {
@@ -252,128 +172,45 @@ class CallController extends ChangeNotifier {
       _set(CallPhase.incoming);
       _notice('lockScreen', true);
       _notice('background', id);
-      _limit((data['ringSeconds'] as int? ?? 45).clamp(1, 45), 'Missed call');
+      _limit((data['ringSeconds'] as int? ?? 45).clamp(1, 45), 'Alarm expired');
       unawaited(_ring(_generation));
       return;
     }
     if (id != _id || !active) return;
-    if (['call:cancel', 'call:reject', 'call:end'].contains(event)) {
-      finish(event == 'call:reject' ? 'Call declined' : 'Call ended', false);
-      return;
-    }
-    if (event == 'call:accept' && data['by'] == user) {
-      finish('Answered on another device', false);
-      return;
-    }
-    final pc = _peer;
-    if (pc == null) return;
-    try {
-      if (event == 'call:accept' && phase == CallPhase.outgoing) {
-        _set(CallPhase.connecting);
-        _limit(25, 'Could not connect');
-        await _describe(pc, id, await pc.createOffer());
-      } else if (event == 'call:ice') {
-        final ice = data['ice'] as Map;
-        final candidate = RTCIceCandidate(
-            ice['candidate'], ice['sdpMid'], ice['sdpMLineIndex']);
-        if (_remoteSet) {
-          await pc.addCandidate(candidate);
-        } else {
-          _early.add(candidate);
-        }
-      } else if (event == 'call:offer' || event == 'call:answer') {
-        await pc.setRemoteDescription(
-            RTCSessionDescription(data['sdp'], event.split(':').last));
-        if (pc != _peer) return;
-        _remoteSet = true;
-        final queued = _early.toList();
-        _early.clear();
-        for (final ice in queued) {
-          await pc.addCandidate(ice);
-        }
-        if (event == 'call:offer') {
-          await _describe(pc, id, await pc.createAnswer());
-        }
-      }
-    } catch (_) {
-      if (pc == _peer) finish('Connection failed');
+    if (event == 'call:reject') {
+      finish(
+          phase == CallPhase.outgoing
+              ? 'Partner dismissed the alarm'
+              : 'Dismissed',
+          false);
+    } else if (event == 'call:cancel') {
+      finish('Alarm cancelled', false);
+    } else if (event == 'call:end') {
+      finish('Alarm expired', false);
     }
   }
 
-  Future<void> _describe(RTCPeerConnection pc, String id,
-      RTCSessionDescription description) async {
-    await pc.setLocalDescription(description);
-    if (pc == _peer) {
-      socket.emit(
-          'call:${description.type}', {'callId': id, 'sdp': description.sdp});
-    }
-  }
-
-  void toggleMute() {
-    muted = !muted;
-    for (final track in _local!.getAudioTracks()) {
-      track.enabled = !muted;
-    }
-    notifyListeners();
-  }
-
-  Future<void> toggleSpeaker() async {
-    final generation = _generation;
-    final next = !speaker;
-    try {
-      await Helper.setSpeakerphoneOn(next);
-    } catch (_) {
-      if (generation == _generation) {
-        reason = 'Unable to change speaker';
-        notifyListeners();
-      }
-      return;
-    }
-    reason = '';
-    if (generation != _generation) return;
-    speaker = next;
-    notifyListeners();
-  }
-
-  void finish([String message = 'Call ended', bool signal = true]) {
+  void finish([String? message, bool signal = true]) {
     if (!active) return;
+    final incoming = phase == CallPhase.incoming;
     if (signal && _id != null && socket.isConnected) {
-      final action = phase == CallPhase.incoming
-          ? 'reject'
-          : phase == CallPhase.outgoing
-              ? 'cancel'
-              : 'end';
-      socket.emit('call:$action', {'callId': _id});
+      socket.emit(incoming ? 'call:reject' : 'call:cancel', {'callId': _id});
     }
     _reset();
-    reason = message;
+    reason = message ?? (incoming ? 'Dismissed' : 'Alarm cancelled');
     _set(CallPhase.ended);
     _timeout =
         Timer(const Duration(milliseconds: 1600), () => _set(CallPhase.idle));
   }
 
-  Future<void> _release(MediaStream? stream, RTCPeerConnection? pc) async {
-    for (final track in stream?.getTracks() ?? <MediaStreamTrack>[]) {
-      await track.stop();
-    }
-    await stream?.dispose();
-    await pc?.close();
-    await pc?.dispose();
-  }
-
   void _reset() {
-    if (_id != null) _notice('cancel', _id!);
-    if (active) _notice('lockScreen', false);
     _generation++;
     _timeout?.cancel();
-    if (phase == CallPhase.incoming) _silence();
-    if (speaker) unawaited(Helper.setSpeakerphoneOn(false));
-    unawaited(_release(_local, _peer));
-    _local = null;
-    _peer = null;
-    _early.clear();
-    _remoteSet = muted = speaker = false;
-    since = null;
+    if (_id != null) _notice('cancel', _id!);
+    if (phase == CallPhase.incoming) {
+      _notice('lockScreen', false);
+      _silence();
+    }
     _id = null;
   }
 

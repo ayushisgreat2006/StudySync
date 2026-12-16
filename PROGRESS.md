@@ -4,7 +4,7 @@ Updated 2026-12-16
 
 The backend builds and the automated backend and Flutter tests run. Android
 release builds and end-to-end audio still need device verification. See README
-for deployment order, device registration and TURN configuration.
+for deployment order, device registration and Firebase configuration.
 
 ## Status by phase
 
@@ -16,7 +16,7 @@ for deployment order, device registration and TURN configuration.
 | 4 Pairs, streaks, chat lock | Done | Done | Mutual minimum consent, freeze, lazy + cron streak, server-side lock (423) |
 | 5 Chat | Done (relay + E2EE contract) | Text, attachments and stickers | Encrypted Cloudinary uploads and static WebP stickers |
 | 6 Stealth flow | n/a | Done (core) | Lock icon → quote → double tap → password → lock check. Decoy password. Auto-relock |
-| 7 Alarm calls | Signalling | Foreground audio | WebRTC voice, ringtone, mute, speaker, timeout and teardown. Optional FCM wakeup needs device verification. |
+| 7 Alarm calls | Signalling | Alarm only | Ringtone, glow, dismiss, cancel and timeout. Optional FCM wakeup needs device verification. |
 | 8 Security, APK, tunnel | Done | Done | helmet, zod everywhere, rate limits, ownership checks, share scripts. Release APK not built here |
 
 ## Known gaps (be honest with yourself)
@@ -24,7 +24,7 @@ for deployment order, device registration and TURN configuration.
 1. New messages use NaCl boxes with server-distributed device public keys.
    No forward secrecy or out-of-band verification. Old AES messages still
    need their original key. New devices cannot decrypt previous history.
-2. Test audio routing and network traversal between phones before release.
+2. Test alarm delivery and dismissal between phones before release.
 3. **Foreground service / live notification / home widget** are not wired.
    The timer keeps running on the server, so time is never lost, but the
    notification with live seconds is missing.

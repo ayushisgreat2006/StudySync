@@ -87,8 +87,7 @@ Errors look like:
 | GET | `/media/status` | – | `{enabled}` |
 | POST | `/media/sign` | resourceType | Signed Cloudinary payload (`raw` only) |
 | POST | `/media/destroy` | publicId | Destroy a blob of your pair |
-| GET | `/calls/ice-servers` | – | Google STUN + TURN from env |
-| POST | `/calls/invite` | video | REST fallback: creates a ringing call + FCM |
+| POST | `/calls/invite` | {} | REST fallback: creates a ringing call + FCM |
 | GET | `/calls/:id` | – | Call status |
 | POST | `/stickers/import` | setName | Static sticker IDs via the server bot |
 | POST | `/stickers/file` | fileId | Static WebP bytes, up to 512 KiB |
@@ -123,14 +122,9 @@ Rooms joined automatically: `user:<id>`, `device:<id>`, `pair:<id>`,
 | `chat:read` | conversationId, messageIds[] | – | |
 | `chat:delivered` | messageIds[] | – | |
 | `chat:typing` | conversationId, isTyping | – | |
-| `call:invite` | video | `{ok, callId, ringSeconds}` | Also sends a data-only FCM |
-| `call:accept` | callId | `{ok}` | |
+| `call:invite` | {} | `{ok, callId, ringSeconds}` | Also sends a data-only FCM |
 | `call:reject` | callId | `{ok}` | |
 | `call:cancel` | callId | `{ok}` | Caller only |
-| `call:offer` | callId, sdp | – | Relay only, never stored |
-| `call:answer` | callId, sdp | – | Relay only |
-| `call:ice` | callId, candidate | – | Relay only |
-| `call:end` | callId | `{ok}` | |
 
 ### Server → client
 
@@ -148,9 +142,8 @@ Rooms joined automatically: `user:<id>`, `device:<id>`, `pair:<id>`,
 | `chat:reaction` | messageId, reactions[] | |
 | `chat:read` / `chat:delivered` | userId, messageIds | |
 | `chat:typing` | userId, isTyping | |
-| `call:invite` | callId, callerName, video, ringSeconds | To the pair room |
-| `call:accept` / `call:reject` / `call:cancel` / `call:end` | callId | Call lifecycle |
-| `call:offer` / `call:answer` / `call:ice` | sdp or candidate | Relay to the other side |
+| `call:invite` | callId, callerName, ringSeconds | To the recipient |
+| `call:reject` / `call:cancel` / `call:end` | callId | Call lifecycle |
 
 ## Background jobs
 

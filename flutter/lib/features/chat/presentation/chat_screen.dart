@@ -179,10 +179,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       return Scaffold(
           appBar: AppBar(),
           body: Center(
-              child: TextButton.icon(
-                  onPressed: () => ref.invalidate(chatControllerProvider),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry chat'))));
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+                state.error == null
+                    ? 'Chat unavailable'
+                    : state.error!.startsWith('Secure storage')
+                        ? state.error!
+                        : 'Could not open chat. Check your connection and retry.',
+                textAlign: TextAlign.center),
+            TextButton.icon(
+                onPressed: () => ref.invalidate(chatControllerProvider),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry chat'))
+          ])));
     }
     final colors = theme.colorScheme;
     final messages = {for (final m in state.messages) m.id: m};

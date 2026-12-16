@@ -243,6 +243,16 @@ authRouter.patch(
 );
 
 /** Chat password is separate from the login password. Salted hash, never returned. */
+authRouter.get(
+  '/chat-password/status',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { userId } = auth(req);
+    const configured = await User.exists({ _id: userId, 'chatPassword.hash': { $ne: null } });
+    res.set('Cache-Control', 'no-store').json({ configured: Boolean(configured) });
+  }),
+);
+
 const chatPasswordSchema = z.object({
   password: z.string().min(4).max(64),
   decoyPassword: z.string().min(4).max(64).optional(),
@@ -257,7 +267,8 @@ authRouter.put(
     const body = req.body as z.infer<typeof chatPasswordSchema>;
     const patch: Record<string, string> = { 'chatPassword.hash': await argon2.hash(body.password) };
     if (body.decoyPassword) patch['chatPassword.decoyHash'] = await argon2.hash(body.decoyPassword);
-    await User.updateOne({ _id: userId }, { $set: patch });
+    const saved = await User.updateOne({ _id: userId, 'chatPassword.hash': null }, { $set: patch });
+    if (!saved.matchedCount) throw new AppError(409, 'Password already set. Enter it to continue.');
     res.json({ ok: true });
   }),
 );
@@ -272,7 +283,7 @@ authRouter.post(
     const { userId } = auth(req);
     const body = req.body as z.infer<typeof verifyChatPasswordSchema>;
     const user = await User.findById(userId).select('+chatPassword.hash +chatPassword.decoyHash');
-    if (!user?.chatPassword?.hash) throw new AppError(400, 'Set a chat password first');
+    if (!user?.chatPassword?.hash) throw new AppError(400, 'Set a chat password first', undefined, 'chat_setup_required');
     if (await argon2.verify(user.chatPassword.hash, body.password)) {
       res.json({ ok: true, mode: 'real' });
       return;
@@ -282,7 +293,7 @@ authRouter.post(
       return;
     }
     // No hints on failure.
-    throw new AppError(401, 'Wrong password');
+    throw new AppError(403, 'Wrong password', undefined, 'wrong_chat_password');
   }),
 );
 

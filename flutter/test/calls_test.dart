@@ -53,6 +53,29 @@ void main() {
     await socket.messages.close();
   });
 
+  testWidgets('outgoing alarm shows local time without the partner identity',
+      (tester) async {
+    final socket = _Socket();
+    final call = CallController(socket, _Api(), 'me');
+    await tester.pumpWidget(ProviderScope(
+      overrides: [callControllerProvider.overrideWith((ref) => call)],
+      child: MaterialApp(
+        builder: (context, child) => CallOverlay(child: child!),
+        home: const Scaffold(),
+      ),
+    ));
+    await call.start('Alex');
+    await tester.pump();
+    expect(find.text('Alex'), findsNothing);
+    expect(find.text('A'), findsNothing);
+    final context = tester.element(find.text('Cancel alarm'));
+    expect(find.text(TimeOfDay.now().format(context)), findsOneWidget);
+    await tester.tap(find.text('Cancel alarm'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+    await socket.messages.close();
+  });
+
   testWidgets('incoming calls ignore unrelated hangups, decline and time out',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -69,7 +92,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
     expect(find.text('Dismiss'), findsOneWidget);
-    expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('Alex'), findsNothing);
+    expect(
+        find.text(TimeOfDay.now().format(tester.element(find.text('Dismiss')))),
+        findsOneWidget);
     expect(find.text('Answer'), findsNothing);
     socket.receive('call:end', '2');
     await tester.pump();

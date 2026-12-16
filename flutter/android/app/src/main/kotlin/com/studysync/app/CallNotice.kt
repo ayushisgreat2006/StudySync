@@ -6,13 +6,17 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 object CallNotice {
     @Volatile var visible = false
-    private const val channelId = "partner_alarm"
+    @Volatile private var activeId: String? = null
+    @Volatile private var deadline = 0L
+    fun current(id: String) = activeId == id && SystemClock.elapsedRealtime() < deadline
     private var channel: MethodChannel? = null
     @Volatile private var stoppedId: String? = null
     private var pending: Map<String, String>? = null
@@ -59,24 +63,58 @@ object CallNotice {
         val expected = context.getSharedPreferences("calls", Context.MODE_PRIVATE).getString("notice", null)
         if (expected == null || expected != intent.getStringExtra("notice")) return
         intent.removeExtra("alarmId")
-        cancel(context, id)
+        if (intent.action == "dismiss") cancel(context, id)
         pending = mapOf("callId" to id, "action" to (intent.action ?: "open"))
         channel?.invokeMethod("incoming", null)
     }
 
-    fun cancel(context: Context, id: String) {
+    @Synchronized fun cancel(context: Context, id: String) {
         stoppedId = id
-        context.getSystemService(NotificationManager::class.java).cancel(id, 1)
+        if (activeId == id) {
+            activeId = null
+            context.stopService(Intent(context, AlarmPlaybackService::class.java))
+        }
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id, 1)
     }
 
-    fun show(context: Context, id: String, remaining: Long) {
-        if (id == stoppedId) return
-        val manager = context.getSystemService(NotificationManager::class.java)
+    @Synchronized fun show(context: Context, id: String, remaining: Long) {
+        if (id == stoppedId || current(id) || remaining <= 0) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 26 && listOf("partner_alarm", "alarm_playback").any {
+                manager.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
+            }) return
+        activeId?.let { cancel(context, it) }
+        deadline = SystemClock.elapsedRealtime() + remaining.coerceAtMost(45000)
+        activeId = id
+        val service = Intent(context, AlarmPlaybackService::class.java)
+            .putExtra("id", id).putExtra("deadline", deadline)
+        try {
+            ContextCompat.startForegroundService(context, service)
+        } catch (_: RuntimeException) {
+            // Android can decline background starts, e.g. a downgraded push.
+            fallback(context, id, deadline)
+        }
+    }
+
+    @Synchronized fun fallback(context: Context, id: String, until: Long) {
+        val remaining = until - SystemClock.elapsedRealtime()
+        if (!current(id) || remaining <= 0) return
+        try {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(id, 1, notification(context, id, remaining, true))
+        } catch (_: SecurityException) { }
+    }
+
+    fun notification(context: Context, id: String, remaining: Long, audible: Boolean): Notification {
+        val channelId = if (audible) "partner_alarm" else "alarm_playback"
+
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val nonce = java.util.UUID.randomUUID().toString()
         context.getSharedPreferences("calls", Context.MODE_PRIVATE).edit().putString("notice", nonce).apply()
-        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val sound = if (audible) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) else null
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(channelId, "Study alarms", NotificationManager.IMPORTANCE_HIGH)
+            val channel = NotificationChannel(channelId, if (audible) "Study alarms" else "Ringing alarms", NotificationManager.IMPORTANCE_HIGH)
             channel.setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
             channel.enableVibration(true)
             manager.createNotificationChannel(channel)
@@ -88,7 +126,7 @@ object CallNotice {
         val open = action("open")
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Study partner alarm")
+            .setContentTitle(android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date()))
             .setContentText("Tap to view the alarm")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -98,8 +136,8 @@ object CallNotice {
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_delete, "Dismiss", action("dismiss"))
             .setTimeoutAfter(remaining)
-            .setAutoCancel(true).build()
-        notification.flags = notification.flags or Notification.FLAG_INSISTENT
-        try { manager.notify(id, 1, notification) } catch (_: SecurityException) { }
+            .setOngoing(true).build()
+        if (audible) notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        return notification
     }
 }

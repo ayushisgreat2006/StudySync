@@ -1,6 +1,5 @@
 package com.studysync.app
 
-import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
@@ -20,7 +19,7 @@ class MainActivity : FlutterActivity() {
 
     private val secureChannel = "studysync/secure"
     private val alarmChannel = "studysync/alarm"
-    private var mediaPlayer: MediaPlayer? = null
+    private val audio by lazy { AlarmAudio(applicationContext) }
     private var attachments: Attachments? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -103,24 +102,9 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, alarmChannel).setMethodCallHandler { call, result ->
             when (call.method) {
                 "play" -> {
-                    stopAlarm()
-                    val uriStr = call.argument<String>("uri")
-                    val uri = if (uriStr != null) android.net.Uri.parse(uriStr)
-                        else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                    mediaPlayer = MediaPlayer().apply {
-                        setAudioAttributes(android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                        setDataSource(applicationContext, uri)
-                        isLooping = true
-                        setVolume(1.0f, 1.0f)
-                        setOnPreparedListener { if (mediaPlayer === it) it.start() }
-                        setOnErrorListener { player, _, _ ->
-                            if (mediaPlayer === player) stopAlarm()
-                            true
-                        }
-                        prepareAsync()
+                    val id = call.argument<String>("callId")
+                    if (id == null || !CallNotice.current(id)) {
+                        audio.play(call.argument<String>("uri"))
                     }
                     result.success(true)
                 }
@@ -146,11 +130,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun stopAlarm() {
-        val previous = mediaPlayer
-        mediaPlayer = null
-        previous?.release()
-    }
+    private fun stopAlarm() = audio.stop()
 
     override fun onDestroy() {
         CallNotice.detach();

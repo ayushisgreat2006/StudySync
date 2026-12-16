@@ -83,11 +83,20 @@ class ChatController extends StateNotifier<ChatState> {
 
   Future<void> init() async {
     final store = _ref.read(secureStoreProvider);
-    if (!await store.isChatUnlocked() || await store.isDecoyMode()) {
-      if (mounted) state = const ChatState(loading: false, locked: true);
+    try {
+      if (!await store.isChatUnlocked() || await store.isDecoyMode()) {
+        if (mounted) state = const ChatState(loading: false, locked: true);
+        return;
+      }
+      _myUserId = await store.userId() ?? '';
+    } catch (_) {
+      if (mounted)
+        state = const ChatState(
+            loading: false,
+            error:
+                'Secure storage is unavailable. Unlock the phone and retry.');
       return;
     }
-    _myUserId = await store.userId() ?? '';
     if (!mounted) return;
     _connection = _ref
         .read(socketServiceProvider)

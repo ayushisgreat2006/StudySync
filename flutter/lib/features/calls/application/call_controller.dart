@@ -122,7 +122,7 @@ class CallController extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       if (generation == _generation && phase == CallPhase.incoming) {
         await _alarm.invokeMethod<void>(
-            'play', {'uri': prefs.getString('alarm_tone_uri')});
+            'play', {'uri': prefs.getString('alarm_tone_uri'), 'callId': _id});
       }
     } catch (_) {
       /* Sound is optional on platforms without the alarm channel. */

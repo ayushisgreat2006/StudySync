@@ -1,4 +1,6 @@
-import 'dart:convert';
+import 'password_dialog.dart';
+import '../../auth/presentation/account_dialog.dart';
+import 'sticker_shelf.dart';
 import 'attachments_ui.dart';
 import '../data/attachments.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +38,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         showDragHandle: true,
         builder: (_) => StickerShelf(onPicking: (flag) => picking = flag));
     if (value == null || !mounted) return;
+    if (value.startsWith('emoji:')) {
+      final emoji = value.substring(6);
+      final selection = _input.selection;
+      final start = selection.isValid ? selection.start : _input.text.length;
+      final end = selection.isValid ? selection.end : start;
+      _input.value = TextEditingValue(
+          text: _input.text.replaceRange(start, end, emoji),
+          selection: TextSelection.collapsed(offset: start + emoji.length));
+      focus.requestFocus();
+      return;
+    }
     ref.read(chatControllerProvider.notifier).sendPayload(value, 'sticker');
     _scrollToEnd();
   }
@@ -179,10 +192,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       return Scaffold(
           appBar: AppBar(),
           body: Center(
-              child: TextButton.icon(
-                  onPressed: () => ref.invalidate(chatControllerProvider),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry chat'))));
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+                state.error == null
+                    ? 'Chat unavailable'
+                    : state.error!.startsWith('Secure storage')
+                        ? state.error!
+                        : 'Could not open chat. Check your connection and retry.',
+                textAlign: TextAlign.center),
+            TextButton.icon(
+                onPressed: () => ref.invalidate(chatControllerProvider),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry chat'))
+          ])));
     }
     final colors = theme.colorScheme;
     final messages = {for (final m in state.messages) m.id: m};
@@ -228,10 +250,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   FocusScope.of(context).unfocus();
                   ref.read(callControllerProvider).start(state.partnerName);
                 }),
-          IconButton(
-              tooltip: 'Lock chat',
-              icon: const Icon(Icons.lock_outline, size: 20),
-              onPressed: lock),
+          PopupMenuButton<String>(
+            tooltip: 'Chat settings',
+            onSelected: (choice) {
+              if (choice == 'lock') lock();
+              if (choice == 'password') changeChatPassword(context, ref);
+              if (choice == 'profile') editAccount(context, ref);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'lock', child: Text('Lock chat')),
+              PopupMenuItem(
+                  value: 'password', child: Text('Change chat password')),
+              PopupMenuItem(value: 'profile', child: Text('Edit profile')),
+            ],
+          ),
         ],
       ),
       body: Column(
@@ -430,29 +462,9 @@ class _Bubble extends StatefulWidget {
 
 class _BubbleState extends State<_Bubble> {
   bool _showHeart = false;
-  String? _encoded;
-  Uint8List? _image;
-  Widget _sticker(String? encoded) {
-    if (_encoded != encoded) {
-      _encoded = encoded;
-      _image = null;
-      if (encoded != null && encoded.length <= 65536) {
-        try {
-          _image = base64Decode(encoded);
-        } on FormatException {
-          _image = null;
-        }
-      }
-    }
-    if (_image == null) return const Text('Sticker unavailable');
-    return Image.memory(_image!,
-        width: 140,
-        height: 140,
-        cacheWidth: 320,
-        fit: BoxFit.contain,
-        semanticLabel: 'Sticker',
-        errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
-  }
+  Widget _sticker(String? encoded) => encoded == null
+      ? const Text('Sticker unavailable')
+      : StickerView(encoded);
 
   Future<void> _doubleTap() async {
     if (_showHeart) return;

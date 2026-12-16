@@ -38,10 +38,22 @@ A force-stopped app cannot receive alarms until reopened.
   retention policy because chat deletion does not purge remote uploads.
 - Tap the smiley, then Create to turn an image into a compressed static WebP
   sticker. Tap to send or hold to remove. The device stores up to 24 custom
-  stickers per account. Paste a Telegram pack name or addstickers link to
-  browse one imported pack at a time. Up to 120 static stickers are available,
-  eight per page. Video and animated packs are skipped. Stickers travel inside
-  encrypted messages and do not require Cloudinary.
+  stickers per account. The Emoji tab inserts an emoji at the cursor.
+- Use the import button to add Telegram pack names or addstickers links.
+  Scroll horizontally between packs or vertically through all stickers.
+  Reimport an old mixed pack to include its previously skipped animations.
+  Each pack supports up to 120 stickers. Update both phones before sending.
+- Imported WebP, TGS and WebM stickers travel as encrypted Telegram file
+  references. On a cache miss the phone requests the file ID from the
+  authenticated backend, so the backend can see which art it fetches.
+  Set TELEGRAM_BOT_TOKEN on the server. The backend converts VP9 video to
+  looping WebP with its packaged FFmpeg and expands TGS for Lottie playback.
+  Cloudinary is optional for stickers.
+- Double-tap the Focus quote to set up a separate chat password. In the chat
+  menu, use Change chat password with the current password, or Edit profile
+  for your display name. The login password stays unchanged.
+- Under Set alarm tone, choose Alarm name to customize the local label
+  displayed alongside the time on this phone and its lock screen.
 
 - `backend/` — Node 20 + TypeScript, Express, Socket.IO, Mongoose on MongoDB Atlas M0, deployed on Render free.
 - `flutter/` — Flutter app, Material 3, Riverpod, go_router, Dio, socket_io_client.

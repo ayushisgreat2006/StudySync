@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
@@ -28,41 +29,78 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
     super.dispose();
   }
 
+  bool _busy = false;
+  bool _setup = false;
+
   Future<void> _openPasswordSheet() async {
-    final DateTime lastTap = _lastTap;
-    if (DateTime.now().difference(lastTap).inMilliseconds > 400) {
-      _lastTap = DateTime.now();
-      return;
-    }
+    if (_busy) return;
+    _password.clear();
     setState(() {
       _asking = true;
       _error = null;
+      _setup = false;
+      _busy = true;
     });
+    try {
+      final configured =
+          await ref.read(authRepositoryProvider).hasChatPassword();
+      if (mounted) _setup = !configured;
+    } on ApiException {
+      // Older servers still accept verification. Setup is never assumed.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  DateTime _lastTap = DateTime.fromMillisecondsSinceEpoch(0);
-
   Future<void> _submit() async {
-    final String password = _password.text;
+    if (_busy) return;
+    final password = _password.text;
     if (password.isEmpty) return;
-    final String? mode = await ref
-        .read(authControllerProvider.notifier)
-        .verifyChatPassword(password);
-    if (!mounted) return;
-    if (mode == null) {
-      // Wrong password: stay on the quote. No hint, no shake.
-      setState(() => _error = ' ');
-      _password.clear();
+    if (_setup && password.length < 4) {
+      setState(() => _error = 'Use at least four characters.');
       return;
     }
-    _password.clear();
-    // ChatController checks the pair lock before it opens history.
-    setState(() => _asking = false);
-    await ref
-        .read(secureStoreProvider)
-        .markChatUnlocked(decoy: mode == 'decoy');
-    if (!mounted) return;
-    context.push('/chat');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final auth = ref.read(authControllerProvider.notifier);
+      if (_setup) {
+        await auth.setChatPassword(password);
+        if (!mounted) return;
+        _setup = false;
+      }
+      final mode = await auth.verifyChatPassword(password);
+      if (!mounted) return;
+      if (mode == null) {
+        _password.clear();
+        setState(() => _error = 'Check your password and try again.');
+        return;
+      }
+      await ref
+          .read(secureStoreProvider)
+          .markChatUnlocked(decoy: mode == 'decoy');
+      if (!mounted) return;
+      _password.clear();
+      setState(() => _asking = false);
+      context.push('/chat');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'chat_setup_required') {
+        _password.clear();
+        _setup = true;
+      } else {
+        if (e.statusCode == 409) _setup = false;
+        _error = e.statusCode == 0 || e.statusCode >= 500
+            ? 'Connection failed. Try again.'
+            : e.message;
+      }
+    } catch (_) {
+      if (mounted) _error = 'Could not unlock on this device. Try again.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -87,7 +125,7 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
   Widget _quoteView(ThemeData theme, String quote) {
     return GestureDetector(
       key: const ValueKey<String>('quote'),
-      onTap: _openPasswordSheet,
+      onDoubleTap: _openPasswordSheet,
       behavior: HitTestBehavior.opaque,
       child: Center(
         child: Padding(
@@ -117,39 +155,51 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
   }
 
   Widget _passwordView(ThemeData theme) {
-    return Padding(
+    return Center(
+        child: SingleChildScrollView(
       key: const ValueKey<String>('password'),
       padding: const EdgeInsets.symmetric(horizontal: 30),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Text('Enter password', style: theme.textTheme.headlineMedium),
+          Text(_setup ? 'Create chat password' : 'Enter password',
+              style: theme.textTheme.headlineMedium),
           const SizedBox(height: 20),
           TextField(
             controller: _password,
+            enabled: !_busy,
+            maxLength: 64,
+            autocorrect: false,
+            enableSuggestions: false,
             autofocus: true,
             obscureText: true,
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(labelText: 'Password'),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 20,
-            child: _error == null || _error!.isEmpty
-                ? null
-                : Text(
-                    _error == ' ' ? ' ' : _error!,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-          ),
+          if (_setup)
+            const Text(
+                'Choose a separate password of 4–64 characters. Your sign-in password stays the same.'),
+          if (_error != null) Text(_error!, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          FilledButton(onPressed: _submit, child: const Text('Open')),
+          FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(_busy
+                  ? 'Please wait…'
+                  : _setup
+                      ? 'Create and open'
+                      : 'Open')),
           TextButton(
-            onPressed: () => setState(() => _asking = false),
+            onPressed: _busy
+                ? null
+                : () {
+                    _password.clear();
+                    setState(() => _asking = false);
+                  },
             child: const Text('Back'),
           ),
         ],
       ),
-    );
+    ));
   }
 }

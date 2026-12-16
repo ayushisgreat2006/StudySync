@@ -112,6 +112,11 @@ class AuthRepository {
     await _api.post('/devices/revoke', body: <String, dynamic>{'deviceId': deviceId});
   }
 
+  Future<bool> hasChatPassword() async {
+    final result = await _api.get('/auth/chat-password/status');
+    return result['configured'] != false;
+  }
+
   Future<bool> setChatPassword(String password, {String? decoy}) async {
     await _api.put('/auth/chat-password', body: <String, dynamic>{
       'password': password,
@@ -126,9 +131,12 @@ class AuthRepository {
       final Map<String, dynamic> res = await _api.post('/auth/chat-password/verify', body: <String, dynamic>{
         'password': password,
       });
-      return res['mode'] as String? ?? 'real';
-    } on ApiException {
+      final mode = res['mode'];
+      if (mode == 'real' || mode == 'decoy') return mode as String;
       return null;
+    } on ApiException catch (e) {
+      if (e.code == 'wrong_chat_password' || (e.statusCode == 401 && e.message == 'Wrong password')) return null;
+      rethrow;
     }
   }
 }

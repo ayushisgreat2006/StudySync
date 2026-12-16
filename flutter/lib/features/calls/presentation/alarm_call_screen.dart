@@ -37,7 +37,8 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
   Future<void> _startAlarm() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final String? uri = prefs.getString('alarm_tone_uri');
-    await _alarmChannel.invokeMethod('play', <String, dynamic>{'uri': uri}).catchError((_) {});
+    await _alarmChannel
+        .invokeMethod('play', <String, dynamic>{'uri': uri}).catchError((_) {});
   }
 
   Future<void> _stopAlarm() async {
@@ -74,7 +75,7 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
@@ -83,17 +84,19 @@ class _AlarmCallScreenState extends State<AlarmCallScreen> {
               const SizedBox(height: 40),
               Text(
                 _time,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
                   fontSize: 96,
                   fontWeight: FontWeight.w200,
                   letterSpacing: -2,
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Wake up',
-                style: TextStyle(color: Colors.white70, fontSize: 28),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.secondary,
+                    fontSize: 28),
               ),
               const Spacer(),
               _SwipeAction(
@@ -186,7 +189,8 @@ class _SwipeActionState extends State<_SwipeAction> {
                       color: widget.color,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.chevron_right, color: Colors.white, size: 32),
+                    child: const Icon(Icons.chevron_right,
+                        color: Colors.white, size: 32),
                   ),
                 ),
               ),

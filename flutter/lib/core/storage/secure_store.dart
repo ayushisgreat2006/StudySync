@@ -17,7 +17,6 @@ class SecureStore {
   static const String _kRefresh = 'ss.refresh';
   static const String _kDeviceId = 'ss.device_id';
   static const String _kChatUnlock = 'ss.chat_unlock_until';
-  static const String _kDecoy = 'ss.chat_decoy';
   static const String _kUserId = 'ss.user_id';
 
   Future<String> deviceId() async {

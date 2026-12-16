@@ -34,7 +34,8 @@ export async function runStreakSweep(now = Date.now()): Promise<{ pairs: number;
 export async function expireRingingCalls(now = Date.now()): Promise<number> {
   const stale = await Call.find({ status: 'ringing', startedAt: { $lt: new Date(now - 45_000) } }).lean();
   for (const call of stale) {
-    await Call.updateOne({ _id: call._id, status: 'ringing' }, { $set: { status: 'missed', endedAt: new Date(now) } });
+    const result = await Call.updateOne({ _id: call._id, status: 'ringing' }, { $set: { status: 'missed', endedAt: new Date(now) } });
+    if (!result.modifiedCount) continue;
     emitToPair(String(call.pairId), 'call:end', { callId: String(call._id), reason: 'missed' });
   }
   return stale.length;

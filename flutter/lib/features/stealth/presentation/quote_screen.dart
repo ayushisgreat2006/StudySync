@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
-import '../../pair/data/pair_repository.dart';
+
 import '../data/quotes.dart';
 
 /// The hidden door. Nothing here hints that a chat exists.
@@ -45,19 +45,22 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
   Future<void> _submit() async {
     final String password = _password.text;
     if (password.isEmpty) return;
-    final String? mode = await ref.read(authControllerProvider.notifier).verifyChatPassword(password);
+    final String? mode = await ref
+        .read(authControllerProvider.notifier)
+        .verifyChatPassword(password);
+    if (!mounted) return;
     if (mode == null) {
       // Wrong password: stay on the quote. No hint, no shake.
       setState(() => _error = ' ');
       _password.clear();
       return;
     }
-    final PairState pair = await ref.read(pairRepositoryProvider).me();
-    if (!pair.lock.unlocked) {
-      setState(() => _error = 'Study more today to open this.');
-      return;
-    }
-    await ref.read(secureStoreProvider).markChatUnlocked(decoy: mode == 'decoy');
+    _password.clear();
+    // ChatController checks the pair lock before it opens history.
+    setState(() => _asking = false);
+    await ref
+        .read(secureStoreProvider)
+        .markChatUnlocked(decoy: mode == 'decoy');
     if (!mounted) return;
     context.push('/chat');
   }
@@ -92,12 +95,17 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
-              Text('“', style: TextStyle(fontSize: 72, height: 1, color: theme.colorScheme.secondary)),
+              Text('“',
+                  style: TextStyle(
+                      fontSize: 72,
+                      height: 1,
+                      color: theme.colorScheme.secondary)),
               const SizedBox(height: 8),
               Text(
                 quote,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 26, height: 1.35),
+                style: theme.textTheme.headlineMedium
+                    ?.copyWith(fontSize: 26, height: 1.35),
               ),
               const SizedBox(height: 40),
               Text('DAILY FOCUS', style: theme.textTheme.labelSmall),

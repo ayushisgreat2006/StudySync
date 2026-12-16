@@ -1,13 +1,34 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Types } from 'mongoose';
-import { Device, KeyBundle, User } from '../models';
+import { Device, KeyBundle, Pair, User } from '../models';
 import { auth, requireAuth } from '../middleware/auth';
 import { asyncHandler, validate } from '../middleware/validate';
 import { AppError } from '../services/errors';
 import { emitToUser } from '../realtime/hub';
 
 export const keysRouter = Router();
+
+// Register only the authenticated device and return the active pair's public keys.
+keysRouter.post(
+  '/chat-devices',
+  requireAuth,
+  validate(z.object({ publicKey: z.string().regex(/^[A-Za-z0-9+/]{43}=$/), partnerId: z.string().regex(/^[a-f0-9]{24}$/) })),
+  asyncHandler(async (req, res) => {
+    const { userId, deviceId } = auth(req);
+    const { partnerId, publicKey } = req.body;
+    const paired = await Pair.exists({ status: 'active', $or: [
+      { userAId: userId, userBId: partnerId }, { userBId: userId, userAId: partnerId },
+    ] });
+    if (!paired) throw new AppError(403, 'Active pair required');
+    const updated = await Device.updateOne({ userId, deviceId, revoked: false }, { $set: { chatPublicKey: publicKey } });
+    if (!updated.matchedCount) throw new AppError(403, 'Inactive device');
+    const devices = await Device.find({
+      userId: { $in: [userId, partnerId] }, revoked: false, chatPublicKey: { $exists: true },
+    }).select('userId deviceId +chatPublicKey').lean();
+    res.json({ devices: devices.map(d => ({ userId: String(d.userId), deviceId: d.deviceId, publicKey: d.chatPublicKey })) });
+  }),
+);
 
 const bundleSchema = z.object({
   deviceId: z.string().min(1).max(120),

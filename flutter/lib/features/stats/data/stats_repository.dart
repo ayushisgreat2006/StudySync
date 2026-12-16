@@ -11,7 +11,14 @@ class DayPoint {
 }
 
 class SubjectSlice {
-  const SubjectSlice({required this.name, required this.color, required this.seconds});
+  final String? subjectId;
+  final int todaySeconds;
+  const SubjectSlice(
+      {this.subjectId,
+      this.todaySeconds = 0,
+      required this.name,
+      required this.color,
+      required this.seconds});
 
   final String name;
   final String color;
@@ -31,11 +38,13 @@ class StatsSummary {
   final List<DayPoint> week;
   final List<SubjectSlice> subjects;
 
-  double get goalProgress => goalSeconds == 0 ? 0 : (todaySeconds / goalSeconds).clamp(0, 1);
+  double get goalProgress =>
+      goalSeconds == 0 ? 0 : (todaySeconds / goalSeconds).clamp(0, 1);
 }
 
 class HeatCell {
-  const HeatCell({required this.dateKey, required this.seconds, required this.level});
+  const HeatCell(
+      {required this.dateKey, required this.seconds, required this.level});
 
   final String dateKey;
   final int seconds;
@@ -50,19 +59,24 @@ class StatsRepository {
   Future<StatsSummary> summary() async {
     final Map<String, dynamic> res = await _api.get('/stats/summary');
     final List<dynamic> week = (res['week'] as List<dynamic>?) ?? <dynamic>[];
-    final List<dynamic> subjects = (res['subjects'] as List<dynamic>?) ?? <dynamic>[];
+    final List<dynamic> subjects =
+        (res['subjects'] as List<dynamic>?) ?? <dynamic>[];
     return StatsSummary(
       todaySeconds: (res['todaySeconds'] as num?)?.toInt() ?? 0,
       goalSeconds: (res['goalSeconds'] as num?)?.toInt() ?? 0,
       week: week
           .map((dynamic e) => DayPoint(
                 dateKey: (e as Map)['dateKey'] as String,
-                seconds: (e['total'] as num?)?.toInt() ?? (e['seconds'] as num?)?.toInt() ?? 0,
+                seconds: (e['total'] as num?)?.toInt() ??
+                    (e['seconds'] as num?)?.toInt() ??
+                    0,
               ))
           .toList(),
       subjects: subjects
           .map((dynamic e) => SubjectSlice(
-                name: (e as Map)['name'] as String? ?? 'Subject',
+                subjectId: (e as Map)['subjectId'] as String?,
+                todaySeconds: (e['todaySeconds'] as num?)?.toInt() ?? 0,
+                name: e['name'] as String? ?? 'Subject',
                 color: e['color'] as String? ?? '#888888',
                 seconds: (e['seconds'] as num?)?.toInt() ?? 0,
               ))
@@ -71,7 +85,8 @@ class StatsRepository {
   }
 
   Future<List<HeatCell>> heatmap({int days = 126}) async {
-    final Map<String, dynamic> res = await _api.get('/stats/heatmap', query: <String, dynamic>{'days': days});
+    final Map<String, dynamic> res = await _api
+        .get('/stats/heatmap', query: <String, dynamic>{'days': days});
     final List<dynamic> rows = (res['days'] as List<dynamic>?) ?? <dynamic>[];
     return rows
         .map((dynamic e) => HeatCell(
@@ -88,14 +103,17 @@ class StatsRepository {
   }
 }
 
-final Provider<StatsRepository> statsRepositoryProvider = Provider<StatsRepository>((Ref ref) {
+final Provider<StatsRepository> statsRepositoryProvider =
+    Provider<StatsRepository>((Ref ref) {
   return StatsRepository(ref.watch(apiClientProvider));
 });
 
-final FutureProvider<StatsSummary> statsSummaryProvider = FutureProvider<StatsSummary>((Ref ref) {
+final FutureProvider<StatsSummary> statsSummaryProvider =
+    FutureProvider<StatsSummary>((Ref ref) {
   return ref.watch(statsRepositoryProvider).summary();
 });
 
-final FutureProvider<List<HeatCell>> heatmapProvider = FutureProvider<List<HeatCell>>((Ref ref) {
+final FutureProvider<List<HeatCell>> heatmapProvider =
+    FutureProvider<List<HeatCell>>((Ref ref) {
   return ref.watch(statsRepositoryProvider).heatmap();
 });

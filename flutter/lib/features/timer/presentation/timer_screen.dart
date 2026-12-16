@@ -20,11 +20,14 @@ class TimerScreen extends ConsumerStatefulWidget {
 }
 
 class _TimerScreenState extends ConsumerState<TimerScreen> {
+  bool _busy = false;
   int _countdownMinutes = 60;
 
   Future<void> _setCountdownTime() async {
-    final TextEditingController h = TextEditingController(text: (_countdownMinutes ~/ 60).toString());
-    final TextEditingController m = TextEditingController(text: (_countdownMinutes % 60).toString());
+    final TextEditingController h =
+        TextEditingController(text: (_countdownMinutes ~/ 60).toString());
+    final TextEditingController m =
+        TextEditingController(text: (_countdownMinutes % 60).toString());
     final TextEditingController s = TextEditingController(text: '0');
     final bool? ok = await showDialog<bool>(
       context: context,
@@ -32,16 +35,32 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
         title: const Text('Countdown time'),
         content: Row(
           children: <Widget>[
-            Expanded(child: TextField(controller: h, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'h'))),
+            Expanded(
+                child: TextField(
+                    controller: h,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'h'))),
             const SizedBox(width: 8),
-            Expanded(child: TextField(controller: m, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'm'))),
+            Expanded(
+                child: TextField(
+                    controller: m,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'm'))),
             const SizedBox(width: 8),
-            Expanded(child: TextField(controller: s, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 's'))),
+            Expanded(
+                child: TextField(
+                    controller: s,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 's'))),
           ],
         ),
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Set')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Set')),
         ],
       ),
     );
@@ -50,7 +69,7 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
     final int mins = int.tryParse(m.text) ?? 0;
     final int secs = int.tryParse(s.text) ?? 0;
     final int total = hours * 60 + mins + (secs > 0 ? 1 : 0);
-    setState(() => _countdownMinutes = total < 1 ? 1 : total);
+    setState(() => _countdownMinutes = total.clamp(1, 1440));
   }
 
   Future<void> _openMenu() async {
@@ -58,18 +77,19 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
     final Offset offset = button.localToGlobal(Offset.zero);
     final String? choice = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(offset.dx, offset.dy + 56, offset.dx + 200, offset.dy + 300),
+      position: RelativeRect.fromLTRB(
+          offset.dx, offset.dy + 56, offset.dx + 200, offset.dy + 300),
       items: const <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(value: 'settings', child: Text('Settings')),
-        PopupMenuItem<String>(value: 'goal', child: Text('Daily goal')),
-        PopupMenuItem<String>(value: 'export', child: Text('Export CSV')),
-        PopupMenuItem<String>(value: 'testalarm', child: Text('Test alarm call')),
+        PopupMenuItem<String>(value: 'appearance', child: Text('Appearance')),
+        PopupMenuItem<String>(
+            value: 'testalarm', child: Text('Test alarm call')),
         PopupMenuItem<String>(value: 'alarmtone', child: Text('Alarm tone')),
-        PopupMenuItem<String>(value: 'allowedapps', child: Text('Allowed apps')),
-        PopupMenuItem<String>(value: 'about', child: Text('About')),
+        PopupMenuItem<String>(
+            value: 'allowedapps', child: Text('Allowed apps')),
       ],
     );
     if (!mounted || choice == null) return;
+    if (choice == 'appearance') return chooseTheme(context, ref);
     if (choice == 'testalarm') {
       if (mounted) context.push('/alarm-call');
       return;
@@ -82,302 +102,303 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
       if (mounted) context.push('/allowed-apps');
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$choice: coming soon')));
+  }
+
+  Future<void> _control({String? subject, bool stop = false}) async {
+    if (_busy) return;
+    final state = ref.read(timerControllerProvider);
+    final control = ref.read(timerControllerProvider.notifier);
+    setState(() => _busy = true);
+    try {
+      if (stop) {
+        await control.stop();
+      } else if (state.hasTimer) {
+        await control.togglePause();
+      } else {
+        await control.start(
+            subjectId: subject,
+            mode: state.mode,
+            targetMinutes:
+                state.mode == TimerMode.countdown ? _countdownMinutes : 0);
+        if (mounted && ref.read(timerControllerProvider).hasTimer) {
+          AppBlocker.start();
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(timerControllerProvider, (prev, next) {
-      if (prev?.snapshot != null && next.snapshot == null) {
+    ref.listen(timerControllerProvider.select((s) => s.hasTimer), (prev, next) {
+      if (prev == true && !next) {
         AppBlocker.stop();
+        ref.invalidate(statsSummaryProvider);
+        ref.invalidate(heatmapProvider);
       }
     });
-    final TimerUiState state = ref.watch(timerControllerProvider);
-    final AsyncValue<List<Subject>> subjects = ref.watch(subjectsProvider);
-    final AsyncValue<StatsSummary> stats = ref.watch(statsSummaryProvider);
-    final AsyncValue<List<TaskItem>> tasks = ref.watch(tasksProvider);
-    final ThemeData theme = Theme.of(context);
-    final ServerClock clock = ref.watch(socketServiceProvider).clock;
-
-    final TimerSnapshot? snapshot = state.snapshot;
-    final int elapsed = snapshot?.elapsedMsAt(clock.nowMs) ?? 0;
-    final bool running = snapshot?.isRunning ?? false;
-    final String mainLabel;
-    if (snapshot?.mode == TimerMode.countdown && snapshot != null) {
-      mainLabel = DurationFormat.clock(remainingMs(elapsed: elapsed, targetMs: snapshot.targetMs()));
-    } else if (snapshot?.mode == TimerMode.pomodoro && snapshot != null) {
-      final PomodoroPhase phase = pomodoroPhase(
-        elapsedMs: elapsed,
-        focusMs: 25 * 60 * 1000,
-        breakMs: 5 * 60 * 1000,
-      );
-      mainLabel = DurationFormat.clock(phase.remainingMs);
-    } else {
-      mainLabel = DurationFormat.clock(elapsed);
-    }
-
-    final int totalSeconds = stats.valueOrNull?.todaySeconds ?? 0;
-    final List<SubjectSlice> subjectSlices = stats.valueOrNull?.subjects ?? const <SubjectSlice>[];
-    final List<Subject> subjectRows = subjects.valueOrNull ?? const <Subject>[];
-    final List<TaskItem> taskRows = tasks.valueOrNull ?? const <TaskItem>[];
-
-    String hoursForSubject(String? subjectId, String name) {
-      for (final SubjectSlice s in subjectSlices) {
-        if (subjectId != null && s.name == name) {
-          return DurationFormat.compact(s.seconds);
-        }
-      }
-      // match by name only
-      for (final SubjectSlice s in subjectSlices) {
-        if (s.name == name) return DurationFormat.compact(s.seconds);
-      }
-      return '0m';
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Menu',
-          icon: const Icon(Icons.menu),
-          onPressed: _openMenu,
-        ),
-        title: const Text('StudySync'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'Hidden chat',
-            icon: const Icon(Icons.lock_outline),
-            onPressed: () => context.push('/focus'),
-          ),
-          IconButton(
-            tooltip: 'Subjects',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: () => context.push('/subjects'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
-          children: <Widget>[
-            // Total studied hours
-            Text('TOTAL STUDIED', style: theme.textTheme.labelSmall),
-            const SizedBox(height: 4),
-            Text(
-              DurationFormat.compact(totalSeconds),
-              style: theme.textTheme.displayLarge,
-            ),
-            const SizedBox(height: 16),
-            // Running indicator
-            Text('NOW', style: theme.textTheme.labelSmall),
-            const SizedBox(height: 4),
-            Text(
-              snapshot == null
-                  ? 'None'
-                  : '${snapshot.mode.name[0].toUpperCase()}${snapshot.mode.name.substring(1)} · $mainLabel',
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 20),
-            // Subject rows
-            ...subjectRows.map((Subject s) {
-              final List<TaskItem> todos = taskRows
-                  .where((TaskItem t) => t.subjectId == s.id)
-                  .toList();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Container(width: 12, height: 12, decoration: BoxDecoration(color: _hex(s.color), shape: BoxShape.circle)),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(s.name, style: theme.textTheme.titleLarge)),
-                        Text(hoursForSubject(s.id, s.name), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (todos.isEmpty)
-                      Text('No todos today', style: theme.textTheme.bodyMedium)
-                    else
-                      ...todos.map((TaskItem t) => CheckboxListTile(
-                            value: t.done,
-                            onChanged: (bool? v) async {
-                              await ref.read(planRepositoryProvider).toggleTask(t.id, v ?? false);
-                              ref.invalidate(tasksProvider);
-                            },
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              t.title,
-                              style: TextStyle(
-                                decoration: t.done ? TextDecoration.lineThrough : null,
-                                color: t.done ? theme.colorScheme.secondary : theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          )),
-                  ],
-                ),
-              );
-            }),
-            if (subjectRows.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('No subjects yet. Add one from the menu at the top.', style: theme.textTheme.bodyMedium),
-              ),
-            const SizedBox(height: 8),
-            // Mode selector
-            Row(
-              children: <Widget>[
-                _modeButton(ref, theme, 'Stopwatch', TimerMode.stopwatch, state),
-                const SizedBox(width: 8),
-                _modeButton(ref, theme, 'Countdown', TimerMode.countdown, state),
-                const SizedBox(width: 8),
-                _modeButton(ref, theme, 'Pomodoro', TimerMode.pomodoro, state),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (state.mode == TimerMode.countdown && snapshot == null) ...<Widget>[
-              OutlinedButton(
-                onPressed: _setCountdownTime,
-                child: Text('Set time: ${_countdownMinutes ~/ 60}h ${_countdownMinutes % 60}m'),
-              ),
-              const SizedBox(height: 12),
-            ],
-            // Subject picker (chips)
-            subjects.when(
-              loading: () => const SizedBox(height: 40),
-              error: (Object e, StackTrace s) => Text('$e', style: theme.textTheme.bodyMedium),
-              data: (List<Subject> rows) {
-                final String? current = state.subjectId ?? snapshot?.subjectId;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    ...rows.map((Subject s) => ChoiceChip(
-                          label: Text(s.name),
-                          avatar: CircleAvatar(radius: 5, backgroundColor: _hex(s.color)),
-                          selected: s.id == current,
-                          showCheckmark: false,
-                          onSelected: (_) {
-                            if (snapshot != null) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Stop the timer to change the subject.')),
-                              );
-                              return;
-                            }
-                            ref.read(timerControllerProvider.notifier).selectSubject(s.id);
-                            ref.read(timerControllerProvider.notifier).start(
-                              subjectId: s.id,
-                              mode: state.mode,
-                              targetMinutes: state.mode == TimerMode.countdown ? _countdownMinutes : 0,
-                            );
-                            AppBlocker.start();
-                          },
-                        )),
-                    ActionChip(
-                      avatar: const Icon(Icons.add, size: 16),
-                      label: Text(rows.isEmpty ? 'Add subject' : 'Subjects'),
-                      onPressed: () => context.push('/subjects'),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            // Pause / Resume + Stop
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () {
-                      final TimerController c = ref.read(timerControllerProvider.notifier);
-                      if (snapshot == null) {
-                        c.start(
-                          subjectId: state.subjectId,
-                          mode: state.mode,
-                          targetMinutes: state.mode == TimerMode.countdown ? _countdownMinutes : 0,
-                        );
-                        AppBlocker.start();
-                      } else if (running) {
-                        c.togglePause();
-                      } else {
-                        c.togglePause();
+    final (snap, loading, error, selected) = ref.watch(timerControllerProvider
+        .select((s) => (s.snapshot, s.loading, s.error, s.mode)));
+    final mode = snap?.mode ?? selected;
+    final subjects = ref.watch(subjectsProvider);
+    final stats = ref.watch(statsSummaryProvider);
+    final tasks = ref.watch(tasksProvider);
+    final rows = subjects.valueOrNull ?? const <Subject>[];
+    final times = {
+      for (final s in stats.valueOrNull?.subjects ?? const <SubjectSlice>[])
+        s.subjectId: s.todaySeconds
+    };
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tint = Color.alphaBlend(
+        colors.primary.withValues(alpha: 0.09), colors.surface);
+    final ready = !loading && !_busy;
+    final running = snap?.isRunning ?? false;
+    final label = switch (mode) {
+      TimerMode.stopwatch => 'Stopwatch',
+      TimerMode.countdown => 'Countdown',
+      TimerMode.pomodoro => 'Pomodoro'
+    };
+    const digits = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
+    Widget live(Widget Function(int) builder) =>
+        Consumer(builder: (context, ref, _) {
+          ref.watch(timerControllerProvider.select((s) => s.tick));
+          return builder(
+              snap?.elapsedMsAt(ref.read(socketServiceProvider).clock.nowMs) ??
+                  0);
+        });
+    Widget retry(String label, VoidCallback action) => TextButton.icon(
+        onPressed: action, icon: const Icon(Icons.refresh), label: Text(label));
+    return DefaultTabController(
+        length: 2,
+        child: Scaffold(
+            appBar: AppBar(
+                backgroundColor: tint,
+                scrolledUnderElevation: 0,
+                leading: IconButton(
+                    tooltip: 'Menu',
+                    icon: const Icon(Icons.menu_rounded),
+                    onPressed: _openMenu),
+                centerTitle: true,
+                title: Text('StudySync', style: theme.textTheme.titleMedium),
+                actions: [
+                  IconButton(
+                      tooltip: 'Focus',
+                      onPressed: () => context.push('/focus'),
+                      icon: const Icon(Icons.lock_outline_rounded, size: 21))
+                ]),
+            body: Column(children: [
+              Container(
+                  width: double.infinity,
+                  color: tint,
+                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
+                  child: Column(children: [
+                    Text('TODAY', style: theme.textTheme.labelSmall),
+                    live((elapsed) {
+                      final total =
+                          (stats.valueOrNull?.todaySeconds ?? 0) * 1000 +
+                              elapsed;
+                      final goal = (stats.valueOrNull?.goalSeconds ?? 0) * 1000;
+                      final phase = pomodoroPhase(
+                          elapsedMs: elapsed,
+                          focusMs: 1500000,
+                          breakMs: 300000);
+                      final value = switch (mode) {
+                        TimerMode.stopwatch => elapsed,
+                        TimerMode.countdown => remainingMs(
+                            elapsed: elapsed,
+                            targetMs:
+                                snap?.targetMs() ?? _countdownMinutes * 60000),
+                        TimerMode.pomodoro => phase.remainingMs
+                      };
+                      return Column(children: [
+                        FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(DurationFormat.clock(total),
+                                style: digits.copyWith(
+                                    fontSize: 60,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -2,
+                                    color: colors.onSurface))),
+                        if (goal > 0)
+                          SizedBox(
+                              width: 210,
+                              child: LinearProgressIndicator(
+                                  value: (total / goal).clamp(0, 1),
+                                  minHeight: 4,
+                                  borderRadius: BorderRadius.circular(4),
+                                  backgroundColor:
+                                      colors.primary.withValues(alpha: .14))),
+                        const SizedBox(height: 6),
+                        if (snap != null)
+                          Text(
+                              '${running ? mode == TimerMode.pomodoro && phase.isBreak ? "Break" : label : "Paused"}  ·  ${DurationFormat.clock(value)}',
+                              style: digits)
+                        else if (goal > 0)
+                          Text('Goal  ${DurationFormat.compact(goal ~/ 1000)}',
+                              style: theme.textTheme.bodySmall),
+                      ]);
+                    }),
+                    const SizedBox(height: 6),
+                    Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (snap == null) ...[
+                            PopupMenuButton<TimerMode>(
+                                initialValue: mode,
+                                tooltip: 'Timer mode',
+                                onSelected: (m) => ref
+                                    .read(timerControllerProvider.notifier)
+                                    .setMode(m),
+                                itemBuilder: (_) => [
+                                      for (final m in TimerMode.values)
+                                        PopupMenuItem(
+                                            value: m,
+                                            child: Text(
+                                                m.name[0].toUpperCase() +
+                                                    m.name.substring(1)))
+                                    ],
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                    child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(label),
+                                          const Icon(Icons.expand_more)
+                                        ]))),
+                            if (mode == TimerMode.countdown)
+                              TextButton(
+                                  onPressed: _setCountdownTime,
+                                  child: Text('${_countdownMinutes}m')),
+                          ],
+                          const SizedBox(width: 10),
+                          FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16)),
+                              onPressed: ready ? () => _control() : null,
+                              icon: Icon(running
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded),
+                              label: Text(snap == null
+                                  ? 'Start'
+                                  : running
+                                      ? 'Pause'
+                                      : 'Resume')),
+                          if (snap != null)
+                            IconButton(
+                                tooltip: 'Finish session',
+                                onPressed:
+                                    ready ? () => _control(stop: true) : null,
+                                icon: const Icon(Icons.stop_circle_outlined)),
+                        ]),
+                  ])),
+              if (_busy || loading) const LinearProgressIndicator(minHeight: 2),
+              if (error != null)
+                Text(error, maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (stats.hasError)
+                retry(
+                    'Retry totals', () => ref.invalidate(statsSummaryProvider)),
+              const TabBar(tabs: [Tab(text: 'Subjects'), Tab(text: 'To-do')]),
+              Expanded(
+                  child: TabBarView(children: [
+                ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: rows.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == rows.length) {
+                        if (subjects.isLoading)
+                          return const LinearProgressIndicator();
+                        if (subjects.hasError)
+                          return retry('Retry subjects',
+                              () => ref.invalidate(subjectsProvider));
+                        return ListTile(
+                            leading: const Icon(Icons.add),
+                            title: Text('Manage subjects',
+                                style: TextStyle(color: colors.primary)),
+                            onTap: () => context.push('/subjects'));
                       }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        snapshot == null ? 'Start' : (running ? 'Pause' : 'Resume'),
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ),
-                if (snapshot != null) ...<Widget>[
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 64,
-                    height: 64,
-                    child: OutlinedButton(
-                      onPressed: () {
-                        ref.read(timerControllerProvider.notifier).stop();
-                        AppBlocker.stop();
-                      },
-                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
-                      child: const Icon(Icons.stop_rounded),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (state.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(state.error!, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _modeButton(WidgetRef ref, ThemeData theme, String label, TimerMode mode, TimerUiState state) {
-    final bool active = state.mode == mode;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => ref.read(timerControllerProvider.notifier).setMode(
-              mode,
-              targetMinutes: mode == TimerMode.countdown ? _countdownMinutes : 0,
-            ),
-        child: AnimatedContainer(
-          duration: AppTheme.motion,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: active ? theme.colorScheme.onSurface : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: theme.dividerColor),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: active ? theme.colorScheme.surface : theme.colorScheme.onSurface,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Color _hex(String value) {
-    final String clean = value.replaceFirst('#', '');
-    return Color(int.parse('FF$clean', radix: 16));
+                      final s = rows[i];
+                      final active = snap != null && snap.subjectId == s.id;
+                      final color = Color(int.tryParse(
+                              'FF${s.color.replaceFirst("#", "")}',
+                              radix: 16) ??
+                          0xff008772);
+                      final saved = (times[s.id] ?? 0) * 1000;
+                      Widget time(int ms) => Text(
+                          DurationFormat.clock(saved + ms),
+                          style: digits.copyWith(
+                              color: active ? colors.primary : colors.secondary,
+                              fontWeight:
+                                  active ? FontWeight.bold : FontWeight.w500));
+                      return ListTile(
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 22),
+                          minTileHeight: 62,
+                          tileColor: active ? tint : null,
+                          leading: CircleAvatar(
+                              radius: 17,
+                              backgroundColor: color,
+                              foregroundColor: color.computeLuminance() > .45
+                                  ? Colors.black
+                                  : Colors.white,
+                              child: Icon(active && running
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded)),
+                          title: Text(s.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          trailing: active ? live(time) : time(0),
+                          onTap: !ready
+                              ? null
+                              : () {
+                                  if (snap != null && !active) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                            content: Text(
+                                                'Finish the current session to switch subjects.')));
+                                  } else {
+                                    _control(subject: s.id);
+                                  }
+                                });
+                    }),
+                tasks.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (_, __) => Center(
+                        child: retry('Retry tasks',
+                            () => ref.invalidate(tasksProvider))),
+                    data: (items) => ListView.builder(
+                        itemCount: items.length + 1,
+                        itemBuilder: (context, i) {
+                          if (i == items.length)
+                            return ListTile(
+                                leading: const Icon(Icons.add),
+                                title: const Text('Manage tasks'),
+                                onTap: () => context.go('/plan'));
+                          final task = items[i];
+                          return CheckboxListTile(
+                              controlAffinity: ListTileControlAffinity.leading,
+                              value: task.done,
+                              title: Text(task.title,
+                                  style: TextStyle(
+                                      decoration: task.done
+                                          ? TextDecoration.lineThrough
+                                          : null)),
+                              onChanged: (value) async {
+                                await ref
+                                    .read(planRepositoryProvider)
+                                    .toggleTask(task.id, value ?? false);
+                                if (mounted) ref.invalidate(tasksProvider);
+                              });
+                        })),
+              ])),
+            ])));
   }
 }

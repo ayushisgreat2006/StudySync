@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/network/api_client.dart';
 import '../../pair/data/pair_repository.dart';
 import '../data/chat_repository.dart';
 
@@ -57,9 +58,10 @@ class ChatState {
   }
 }
 
-final StateNotifierProvider<ChatController, ChatState> chatControllerProvider =
-    StateNotifierProvider<ChatController, ChatState>((Ref ref) {
-  final ChatController controller = ChatController(ref.watch(chatRepositoryProvider), ref);
+final chatControllerProvider =
+    StateNotifierProvider.autoDispose<ChatController, ChatState>((ref) {
+  final ChatController controller =
+      ChatController(ref.watch(chatRepositoryProvider), ref);
   controller.init();
   return controller;
 });
@@ -74,40 +76,93 @@ class ChatController extends StateNotifier<ChatState> {
   StreamSubscription<Map<String, dynamic>>? _sub;
   Timer? _typingTimer;
 
+  Timer? _refreshTimer;
+  bool _busy = false;
+  bool _again = false;
+  StreamSubscription<bool>? _connection;
+
   Future<void> init() async {
-    _myUserId = await _ref.read(secureStoreProvider).userId() ?? '';
-    _sub = _ref.read(socketServiceProvider).events.listen((Map<String, dynamic> message) async {
+    final store = _ref.read(secureStoreProvider);
+    if (!await store.isChatUnlocked() || await store.isDecoyMode()) {
+      if (mounted) state = const ChatState(loading: false, locked: true);
+      return;
+    }
+    _myUserId = await store.userId() ?? '';
+    if (!mounted) return;
+    _connection = _ref
+        .read(socketServiceProvider)
+        .connection
+        .where((up) => up)
+        .listen((_) {
+      if (state.conversationId.isNotEmpty) _reload(full: true);
+    });
+    _sub = _ref
+        .read(socketServiceProvider)
+        .events
+        .listen((Map<String, dynamic> message) async {
       final String event = message['event'] as String? ?? '';
+      final data = message['data'] as Map;
+      if (data['conversationId'] != null &&
+          state.conversationId.isNotEmpty &&
+          data['conversationId'] != state.conversationId) {
+        return;
+      }
       switch (event) {
         case 'chat:new':
-          await _reload();
+          if (data['senderId'] == _myUserId &&
+              state.messages.any((m) => m.clientId == data['clientId'])) {
+            return;
+          }
+          if (_refreshTimer?.isActive != true) {
+            _refreshTimer = Timer(const Duration(milliseconds: 90), _reload);
+          }
+          break;
+        case 'chat:read':
+          final ids = (data['messageIds'] as List).toSet();
+          final user = data['userId'] as String;
+          state = state.copyWith(messages: [
+            for (final m in state.messages)
+              if (ids.contains(m.id) && !m.readBy.contains(user))
+                m.copyWith(readBy: [...m.readBy, user])
+              else
+                m
+          ]);
           break;
         case 'chat:deleted':
-          final String id = (message['data'] as Map)['messageId'] as String? ?? '';
+          final String id =
+              (message['data'] as Map)['messageId'] as String? ?? '';
           state = state.copyWith(
             messages: state.messages
-                .map((ChatMessage m) => m.id == id ? m.copyWith(deleted: true, plaintext: null) : m)
+                .map((ChatMessage m) =>
+                    m.id == id ? m.copyWith(deleted: true, plaintext: null) : m)
                 .toList(),
           );
           break;
         case 'chat:reaction':
-          final Map<String, dynamic> data = message['data'] as Map<String, dynamic>;
+          final Map<String, dynamic> data =
+              message['data'] as Map<String, dynamic>;
           final String id = data['messageId'] as String? ?? '';
-          final List<dynamic> rows = (data['reactions'] as List<dynamic>?) ?? <dynamic>[];
+          final List<dynamic> rows =
+              (data['reactions'] as List<dynamic>?) ?? <dynamic>[];
           state = state.copyWith(
             messages: state.messages.map((ChatMessage m) {
               if (m.id != id) return m;
-              final Map<String, List<String>> grouped = <String, List<String>>{};
+              final Map<String, List<String>> grouped =
+                  <String, List<String>>{};
               for (final dynamic row in rows) {
-                final Map<String, dynamic> r = Map<String, dynamic>.from(row as Map);
-                grouped.putIfAbsent(r['emoji'] as String, () => <String>[]).add(r['userId'] as String);
+                final Map<String, dynamic> r =
+                    Map<String, dynamic>.from(row as Map);
+                grouped
+                    .putIfAbsent(r['emoji'] as String, () => <String>[])
+                    .add(r['userId'] as String);
               }
               return m.copyWith(reactions: grouped);
             }).toList(),
           );
           break;
         case 'chat:typing':
-          final Map<String, dynamic> data = message['data'] as Map<String, dynamic>;
+          final Map<String, dynamic> data =
+              message['data'] as Map<String, dynamic>;
           if (data['userId'] != _myUserId) {
             state = state.copyWith(typing: data['isTyping'] as bool? ?? false);
           }
@@ -118,42 +173,80 @@ class ChatController extends StateNotifier<ChatState> {
           break;
       }
     });
-    await _reload();
-    if (state.messages.isNotEmpty) {
-      final List<String> unread = state.messages
-          .where((ChatMessage m) => m.senderId != _myUserId && !m.readBy.contains(_myUserId))
-          .map((ChatMessage m) => m.id)
-          .toList();
+    await _reload(full: true);
+  }
+
+  String? _cursor;
+  bool _needFull = false;
+  Future<void> _reload({bool full = false}) async {
+    _needFull |= full;
+    if (_busy) {
+      _again = true;
+      return;
+    }
+    _busy = true;
+    try {
+      final initial = state.conversationId.isEmpty;
+      final reset = initial || _needFull;
+      _needFull = false;
+      PairState? pair;
+      if (reset) {
+        pair = await _repo.pair();
+        if (!mounted) return;
+        if (!pair.lock.unlocked || pair.partner == null) {
+          state = const ChatState(loading: false, locked: true);
+          return;
+        }
+        await _repo.prepare(_myUserId, pair.partner!.id);
+        if (!mounted) return;
+      }
+      final history = await _repo.history(after: reset ? null : _cursor);
+      if (!mounted) return;
+      if (reset) _ref.read(socketServiceProvider).emit('chat:join');
+      final fresh = history.messages;
+      if (fresh.isNotEmpty) _cursor = fresh.last.id;
+      final same = history.conversationId == state.conversationId;
+      final merged =
+          mergeMessages(same ? state.messages : [], fresh, reset: reset);
+      state = state.copyWith(
+          loading: false,
+          locked: false,
+          messages: merged,
+          conversationId: history.conversationId,
+          partnerName: pair?.partner?.displayName,
+          partnerId: pair?.partner?.id,
+          clearError: true);
+      final unread = [
+        for (final m in fresh)
+          if (m.senderId != _myUserId && !m.readBy.contains(_myUserId)) m.id
+      ];
       if (unread.isNotEmpty) {
-        await _repo.markRead(state.conversationId, unread).catchError((Object _) {});
+        unawaited(_repo
+            .markRead(state.conversationId, unread)
+            .catchError((Object _) {}));
+      }
+    } catch (e) {
+      if (mounted) _error(e);
+    } finally {
+      _busy = false;
+      if (mounted && _again) {
+        _again = false;
+        unawaited(_reload());
       }
     }
   }
 
-  Future<void> _reload() async {
-    try {
-      final PairState pair = await _repo.pair();
-      if (!pair.lock.unlocked) {
-        state = state.copyWith(loading: false, locked: true, error: 'Study more to unlock chat');
-        return;
-      }
-      final ({String conversationId, List<ChatMessage> messages}) history = await _repo.history();
-      state = state.copyWith(
-        loading: false,
-        locked: false,
-        conversationId: history.conversationId,
-        messages: history.messages,
-        partnerName: pair.partner?.displayName ?? 'Partner',
-        partnerId: pair.partner?.id ?? '',
-        clearError: true,
-      );
-    } catch (e) {
-      state = state.copyWith(loading: false, error: '$e');
-    }
+  void _error(Object e) {
+    state = e is ApiException && e.isLocked
+        ? const ChatState(loading: false, locked: true)
+        : state.copyWith(
+            loading: false, error: e is FormatException ? e.message : '$e');
   }
 
   void setReply(ChatMessage? message) {
-    state = message == null ? state.copyWith(clearReply: true) : state.copyWith(replyTo: message);
+    state = message == null
+        ? state.copyWith(clearReply: true)
+        : state.copyWith(replyTo: message);
   }
 
   Future<void> send(String text) async {
@@ -174,37 +267,57 @@ class ChatController extends StateNotifier<ChatState> {
       clearReply: true,
     );
 
+    await _submit(optimistic);
+  }
+
+  Future<void> retry(ChatMessage message) async {
+    if (!message.failed) return;
+    state = state.copyWith(clearError: true, messages: [
+      for (final m in state.messages)
+        if (m == message) m.copyWith(pending: true, failed: false) else m
+    ]);
+    await _submit(message);
+  }
+
+  Future<void> _submit(ChatMessage item) async {
+    final conversation = state.conversationId;
     try {
-      final List<String> devices = await _repo.deviceIdsOf(state.partnerId);
-      await _repo.send(
-        conversationId: state.conversationId,
-        clientId: clientId,
-        text: body,
-        deviceIds: devices,
-        replyToId: state.replyTo?.id,
-      );
-      state = state.copyWith(
-        messages: state.messages
-            .map((ChatMessage m) => m.clientId == clientId ? m.copyWith(pending: false) : m)
-            .toList(),
-      );
-      await _reload();
+      final result = await _repo.send(
+          conversationId: conversation,
+          clientId: item.clientId,
+          text: item.plaintext!,
+          replyToId: item.replyToId);
+      if (!mounted || state.conversationId != conversation) return;
+      final id = result['message']['id'] as String;
+      state = state.copyWith(messages: [
+        for (final m in state.messages)
+          if (m.clientId == item.clientId)
+            m.copyWith(id: id, pending: false, failed: false)
+          else
+            m
+      ], clearError: true);
     } catch (e) {
-      state = state.copyWith(
-        messages: state.messages
-            .map((ChatMessage m) => m.clientId == clientId ? m.copyWith(pending: false, failed: true) : m)
-            .toList(),
-        error: '$e',
-      );
+      if (!mounted || state.conversationId != conversation) return;
+      state = state.copyWith(messages: [
+        for (final m in state.messages)
+          if (m.clientId == item.clientId && m.pending)
+            m.copyWith(pending: false, failed: true)
+          else
+            m
+      ]);
+      _error(e);
     }
   }
 
   Future<void> deleteForEveryone(ChatMessage message) async {
     if (message.id == message.clientId) return;
     await _repo.deleteForEveryone(message.id);
+    if (!mounted) return;
     state = state.copyWith(
       messages: state.messages
-          .map((ChatMessage m) => m.id == message.id ? m.copyWith(deleted: true, plaintext: null) : m)
+          .map((ChatMessage m) => m.id == message.id
+              ? m.copyWith(deleted: true, plaintext: null)
+              : m)
           .toList(),
     );
   }
@@ -221,7 +334,9 @@ class ChatController extends StateNotifier<ChatState> {
 
   void onTypingChanged() {
     if (state.conversationId.isEmpty) return;
-    _repo.typing(state.conversationId, true);
+    if (_typingTimer?.isActive != true) {
+      _repo.typing(state.conversationId, true);
+    }
     _typingTimer?.cancel();
     _typingTimer = Timer(const Duration(seconds: 2), () {
       _repo.typing(state.conversationId, false);
@@ -232,8 +347,25 @@ class ChatController extends StateNotifier<ChatState> {
 
   @override
   void dispose() {
+    _connection?.cancel();
+    _refreshTimer?.cancel();
     _sub?.cancel();
     _typingTimer?.cancel();
     super.dispose();
   }
+}
+
+List<ChatMessage> mergeMessages(
+    List<ChatMessage> current, List<ChatMessage> incoming,
+    {bool reset = false}) {
+  final byId = {
+    for (final m in current)
+      if (!reset || m.pending || m.failed) m.clientId: m
+  };
+  for (final m in incoming) {
+    byId[m.clientId] = m;
+  }
+  final rows = byId.values.toList()
+    ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  return rows;
 }

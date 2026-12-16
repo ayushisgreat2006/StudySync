@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import '../../../core/config/app_config.dart';
+import '../../calls/application/call_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,7 +17,8 @@ class ChatScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
+class _ChatScreenState extends ConsumerState<ChatScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
 
@@ -35,8 +39,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Auto relock when the app goes to the background.
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused) {
       ref.read(secureStoreProvider).lockChat();
+      context.go('/');
     }
   }
 
@@ -44,7 +49,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
         _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
+          0,
           duration: AppTheme.motion,
           curve: Curves.easeOut,
         );
@@ -86,51 +91,127 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       );
     }
 
-    // FLAG_SECURE equivalent is set in MainActivity for chat routes.
+    if (state.conversationId.isEmpty) {
+      return Scaffold(
+          appBar: AppBar(),
+          body: Center(
+              child: TextButton.icon(
+                  onPressed: () => ref.invalidate(chatControllerProvider),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry chat'))));
+    }
+    final colors = theme.colorScheme;
+    final messages = {for (final m in state.messages) m.id: m};
+    void lock() {
+      ref.read(secureStoreProvider).lockChat();
+      context.pop();
+    }
+
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () {
-          ref.read(secureStoreProvider).lockChat();
-          context.pop();
-        }),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(state.partnerName, style: theme.textTheme.titleLarge),
-            Text(
-              state.typing ? 'typing...' : 'encrypted',
-              style: theme.textTheme.labelSmall,
-            ),
-          ],
-        ),
-        actions: <Widget>[
+        leading: BackButton(onPressed: lock),
+        titleSpacing: 0,
+        title: Row(children: [
+          CircleAvatar(
+              radius: 18,
+              backgroundColor: colors.surfaceContainerHighest,
+              child: Text(
+                  state.partnerName.isEmpty
+                      ? '?'
+                      : state.partnerName.characters.first.toUpperCase(),
+                  style: TextStyle(color: colors.primary))),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(state.partnerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium),
+                Text(state.typing ? 'Typing…' : 'Private chat',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                        color:
+                            state.typing ? colors.primary : colors.secondary)),
+              ]))
+        ]),
+        actions: [
+          if (AppConfig.enableCalls)
+            IconButton(
+                tooltip: 'Voice call',
+                icon: const Icon(Icons.call_outlined),
+                onPressed: () {
+                  FocusScope.of(context).unfocus();
+                  ref.read(callControllerProvider).start(state.partnerName);
+                }),
           IconButton(
-            icon: const Icon(Icons.lock_outline, size: 20),
-            onPressed: () => ref.read(secureStoreProvider).lockChat(),
-          ),
+              tooltip: 'Lock chat',
+              icon: const Icon(Icons.lock_outline, size: 20),
+              onPressed: lock),
         ],
       ),
       body: Column(
         children: <Widget>[
           Expanded(
-            child: ListView.builder(
-              controller: _scroll,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              itemCount: state.messages.length,
-              itemBuilder: (BuildContext context, int index) {
-                final ChatMessage message = state.messages[index];
-                final bool mine = controller.isMine(message);
-                return _Bubble(
-                  message: message,
-                  mine: mine,
-                  onReply: () => controller.setReply(message),
-                  onDelete: () => controller.deleteForEveryone(message),
-                  onReact: (String emoji) => controller.react(message, emoji),
-                  onPin: () => controller.pinMessage(message),
-                  read: message.readBy.isNotEmpty,
-                );
-              },
-            ),
+            child: state.messages.isEmpty
+                ? Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.chat_bubble_outline_rounded,
+                        color: colors.primary, size: 34),
+                    const SizedBox(height: 12),
+                    Text('Say hello to ${state.partnerName}',
+                        style: theme.textTheme.titleMedium),
+                  ]))
+                : ListView.builder(
+                    reverse: true,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    controller: _scroll,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    itemCount: state.messages.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final offset = state.messages.length - 1 - index;
+                      final message = state.messages[offset];
+                      final date = message.createdAt.toLocal();
+                      final showDate = offset == 0 ||
+                          !DateUtils.isSameDay(date,
+                              state.messages[offset - 1].createdAt.toLocal());
+                      final quote = messages[message.replyToId];
+                      final bool mine = controller.isMine(message);
+                      return Column(key: ValueKey(message.clientId), children: [
+                        if (showDate)
+                          Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              child: Text(
+                                  DateUtils.isSameDay(date, DateTime.now())
+                                      ? 'Today'
+                                      : MaterialLocalizations.of(context)
+                                          .formatMediumDate(date),
+                                  style: theme.textTheme.bodySmall)),
+                        _Bubble(
+                          quote: quote?.deleted == true
+                              ? 'Message deleted'
+                              : quote?.plaintext,
+                          message: message,
+                          mine: mine,
+                          onReply: () => controller.setReply(message),
+                          onDelete: () => controller.deleteForEveryone(message),
+                          onReact: (String emoji) =>
+                              controller.react(message, emoji),
+                          onPin: () => controller.pinMessage(message),
+                          read: message.readBy.contains(state.partnerId),
+                        ),
+                        if (message.failed)
+                          Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Not sent · Retry'),
+                                  onPressed: () => controller.retry(message))),
+                      ]);
+                    },
+                  ),
           ),
           if (state.replyTo != null)
             Container(
@@ -160,7 +241,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           SafeArea(
             top: false,
             child: Container(
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: theme.dividerColor))),
+              decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: theme.dividerColor))),
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -172,21 +254,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       maxLines: 5,
                       textCapitalization: TextCapitalization.sentences,
                       onChanged: (_) => controller.onTypingChanged(),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: colors.surfaceContainerHighest,
                         hintText: 'Message',
                         border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                        enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide.none,
+                            borderRadius: BorderRadius.circular(24)),
+                        focusedBorder: OutlineInputBorder(
+                            borderSide: BorderSide.none,
+                            borderRadius: BorderRadius.circular(24)),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 12),
                       ),
                     ),
                   ),
-                  IconButton(
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: 'Send',
                     icon: const Icon(Icons.arrow_upward_rounded),
                     onPressed: () {
                       final String text = _input.text;
                       _input.clear();
-                      controller.send(text).then((_) => _scrollToEnd());
+                      controller.send(text);
+                      _scrollToEnd();
                     },
                   ),
                 ],
@@ -206,6 +298,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
 class _Bubble extends StatefulWidget {
   const _Bubble({
+    this.quote,
     required this.message,
     required this.mine,
     required this.onReply,
@@ -215,6 +308,7 @@ class _Bubble extends StatefulWidget {
     required this.read,
   });
 
+  final String? quote;
   final ChatMessage message;
   final bool mine;
   final VoidCallback onReply;
@@ -247,17 +341,21 @@ class _BubbleState extends State<_Bubble> {
       margin: const EdgeInsets.symmetric(vertical: 3),
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onDoubleTap: _doubleTap,
-        onLongPress: () => _reactionSheet(context),
+        onDoubleTap: m.deleted || m.pending || m.failed ? null : _doubleTap,
+        onLongPress: m.deleted || m.pending || m.failed
+            ? null
+            : () => _reactionSheet(context),
         child: Stack(
           clipBehavior: Clip.none,
           children: <Widget>[
             Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
+              constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.74),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: mine ? theme.colorScheme.onSurface : Colors.transparent,
-                border: mine ? null : Border.all(color: theme.dividerColor),
+                color: mine
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(16),
                   topRight: const Radius.circular(16),
@@ -268,12 +366,34 @@ class _BubbleState extends State<_Bubble> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  if (!m.deleted && m.replyToId != null)
+                    Container(
+                        padding: const EdgeInsets.only(left: 8),
+                        margin: const EdgeInsets.only(bottom: 6),
+                        decoration: BoxDecoration(
+                            border: Border(
+                                left: BorderSide(
+                                    width: 2,
+                                    color: mine
+                                        ? theme.colorScheme.onPrimary
+                                        : theme.colorScheme.primary))),
+                        child: Text(widget.quote ?? 'Earlier message',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: mine
+                                    ? theme.colorScheme.onPrimary
+                                    : theme.colorScheme.onSurface))),
                   if (m.deleted)
                     Text(
                       'Message deleted',
                       style: TextStyle(
                         fontStyle: FontStyle.italic,
-                        color: mine ? theme.colorScheme.surface.withValues(alpha: 0.6) : theme.colorScheme.secondary,
+                        color: mine
+                            ? theme.colorScheme.onPrimary
+                                .withValues(alpha: 0.82)
+                            : theme.colorScheme.secondary,
                       ),
                     )
                   else
@@ -282,7 +402,9 @@ class _BubbleState extends State<_Bubble> {
                       style: TextStyle(
                         fontSize: 16,
                         height: 1.3,
-                        color: mine ? theme.colorScheme.surface : theme.colorScheme.onSurface,
+                        color: mine
+                            ? theme.colorScheme.onPrimary
+                            : theme.colorScheme.onSurface,
                       ),
                     ),
                   const SizedBox(height: 4),
@@ -290,20 +412,26 @@ class _BubbleState extends State<_Bubble> {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}',
+                        TimeOfDay.fromDateTime(m.createdAt.toLocal())
+                            .format(context),
                         style: TextStyle(
                           fontSize: 10,
                           color: mine
-                              ? theme.colorScheme.surface.withValues(alpha: 0.6)
+                              ? theme.colorScheme.onPrimary
+                                  .withValues(alpha: 0.82)
                               : theme.colorScheme.secondary,
                         ),
                       ),
                       if (mine) ...<Widget>[
                         const SizedBox(width: 4),
                         Icon(
-                          m.pending ? Icons.schedule : (widget.read ? Icons.done_all : Icons.done),
+                          m.failed
+                              ? Icons.error_outline
+                              : m.pending
+                                  ? Icons.schedule
+                                  : (widget.read ? Icons.done_all : Icons.done),
                           size: 13,
-                          color: theme.colorScheme.surface.withValues(alpha: 0.7),
+                          color: theme.colorScheme.onPrimary,
                         ),
                       ],
                     ],
@@ -312,8 +440,15 @@ class _BubbleState extends State<_Bubble> {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                        m.reactions.entries.map((MapEntry<String, List<String>> e) => '${e.key} ${e.value.length}').join('  '),
-                        style: const TextStyle(fontSize: 12),
+                        m.reactions.entries
+                            .map((MapEntry<String, List<String>> e) =>
+                                '${e.key} ${e.value.length}')
+                            .join('  '),
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: mine
+                                ? theme.colorScheme.onPrimary
+                                : theme.colorScheme.onSurface),
                       ),
                     ),
                 ],
@@ -326,11 +461,14 @@ class _BubbleState extends State<_Bubble> {
                     tween: Tween<double>(begin: 0.3, end: 1.2),
                     duration: const Duration(milliseconds: 450),
                     curve: Curves.elasticOut,
-                    builder: (BuildContext context, double scale, Widget? child) => Transform.scale(
+                    builder:
+                        (BuildContext context, double scale, Widget? child) =>
+                            Transform.scale(
                       scale: scale,
                       child: child,
                     ),
-                    child: const Icon(Icons.favorite, color: Colors.white, size: 34),
+                    child: const Icon(Icons.favorite,
+                        color: Colors.white, size: 34),
                   ),
                 ),
               ),
@@ -343,12 +481,14 @@ class _BubbleState extends State<_Bubble> {
       key: ValueKey<String>(m.clientId),
       direction: DismissDirection.startToEnd,
       confirmDismiss: (_) async {
-        widget.onReply();
+        if (!m.deleted && !m.pending && !m.failed) widget.onReply();
         return false;
       },
       background: const Padding(
         padding: EdgeInsets.only(left: 12),
-        child: Align(alignment: Alignment.centerLeft, child: Icon(Icons.reply, size: 20)),
+        child: Align(
+            alignment: Alignment.centerLeft,
+            child: Icon(Icons.reply, size: 20)),
       ),
       child: content,
     );
@@ -365,9 +505,10 @@ class _BubbleState extends State<_Bubble> {
           children: <Widget>[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: <String>['❤️', '👍', '😂', '😮', '😢', '🔥'].map((String emoji) {
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                children: <String>['❤️', '👍', '😂', '😮', '😢', '🔥']
+                    .map((String emoji) {
                   return InkWell(
                     onTap: () {
                       widget.onReact(emoji);
@@ -382,14 +523,20 @@ class _BubbleState extends State<_Bubble> {
               ),
             ),
             const Divider(height: 1),
-            ListTile(leading: const Icon(Icons.reply), title: const Text('Reply'), onTap: () {
-              Navigator.pop(context);
-              widget.onReply();
-            }),
-            ListTile(leading: const Icon(Icons.push_pin_outlined), title: const Text('Pin'), onTap: () {
-              Navigator.pop(context);
-              widget.onPin();
-            }),
+            ListTile(
+                leading: const Icon(Icons.reply),
+                title: const Text('Reply'),
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onReply();
+                }),
+            ListTile(
+                leading: const Icon(Icons.push_pin_outlined),
+                title: const Text('Pin'),
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onPin();
+                }),
             if (widget.mine)
               ListTile(
                 leading: const Icon(Icons.delete_outline),
@@ -404,6 +551,10 @@ class _BubbleState extends State<_Bubble> {
                 leading: const Icon(Icons.copy),
                 title: const Text('Copy'),
                 onTap: () {
+                  if (widget.message.plaintext != null) {
+                    Clipboard.setData(
+                        ClipboardData(text: widget.message.plaintext!));
+                  }
                   Navigator.pop(context);
                 },
               ),

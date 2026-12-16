@@ -39,8 +39,8 @@ dependencies:
   wakelock_plus: ^1.2.5
   vibration: ^2.0.0
 
-  # Calls (optional, gated by ENABLE_CALLS in app config; disabled until call UI is wired)
-  # flutter_webrtc: ^0.11.7
+  flutter_webrtc: ^1.2.0
+  pinenacl: ^0.6.0
 
   # Crypto
   crypto: ^3.0.3

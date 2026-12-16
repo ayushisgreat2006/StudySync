@@ -28,7 +28,6 @@ dependencies:
   # Platform features
   permission_handler: ^11.3.1
 
-  flutter_webrtc: ^1.2.0
   pinenacl: ^0.6.0
 
   # Crypto

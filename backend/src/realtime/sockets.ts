@@ -249,7 +249,6 @@ export function registerSockets(io: Server): void {
     // ---------- calls ----------
     socket.on('call:invite', async (payload, cb) => {
       try {
-        const p = (payload ?? {}) as { video?: boolean };
         const pair = await Pair.findOne({ status: 'active', $or: [{ userAId: auth.userId }, { userBId: auth.userId }] }).lean();
         if (!pair) return fail(cb, 'Only paired users can call', 'forbidden');
         const calleeId = String(pair.userAId) === auth.userId ? String(pair.userBId) : String(pair.userAId);
@@ -258,7 +257,7 @@ export function registerSockets(io: Server): void {
           pairId: pair._id,
           callerId: auth.userId,
           calleeId,
-          video: Boolean(p.video),
+          video: false,
           status: 'ringing',
           startedAt: new Date(),
           expiresAt: new Date(Date.now() + 45_000),
@@ -267,7 +266,7 @@ export function registerSockets(io: Server): void {
           callId: String(call._id),
           callerId: auth.userId,
           callerName: caller?.displayName ?? 'Student',
-          video: Boolean(p.video),
+          video: false,
           pairId: String(pair._id),
           ringSeconds: 45,
           serverNow: Date.now(),
@@ -276,7 +275,7 @@ export function registerSockets(io: Server): void {
         void sendAlarmCall(calleeId, {
           callId: String(call._id),
           callerName: caller?.displayName ?? 'Student',
-          video: Boolean(p.video),
+          video: false,
           pairId: String(pair._id),
         });
         ack(cb)({ ok: true, ...payloadOut });
@@ -285,20 +284,15 @@ export function registerSockets(io: Server): void {
       }
     });
 
-    for (const action of ['accept', 'reject', 'cancel', 'end'] as const) {
+    for (const action of ['reject', 'cancel'] as const) {
       socket.on(`call:${action}`, async (payload, cb) => {
         const id = payload?.callId;
         if (typeof id !== 'string' || !Types.ObjectId.isValid(id)) return fail(cb, 'Invalid call');
         const now = new Date();
-        const role = action === 'end'
-          ? { $or: [{ callerId: auth.userId }, { calleeId: auth.userId }] }
-          : action === 'cancel' ? { callerId: auth.userId } : { calleeId: auth.userId };
-        const status = action === 'end' || action === 'cancel' ? { $in: ['ringing', 'accepted'] } : 'ringing';
-        const update = action === 'accept'
-          ? { status: 'accepted', answeredAt: now, expiresAt: new Date(Date.now() + 86400000) }
-          : { status: action === 'reject' ? 'rejected' : 'ended', endedAt: now };
+        const role = action === 'cancel' ? { callerId: auth.userId } : { calleeId: auth.userId };
+        const update = { status: action === 'reject' ? 'rejected' : 'ended', endedAt: now };
         const call = await Call.findOneAndUpdate(
-          { _id: id, ...role, status, expiresAt: { $gt: now } }, { $set: update },
+          { _id: id, ...role, status: 'ringing', expiresAt: { $gt: now } }, { $set: update },
         ).lean().catch(() => null);
         if (!call) return fail(cb, 'Call no longer available');
         ack(cb)({ ok: true });
@@ -307,10 +301,6 @@ export function registerSockets(io: Server): void {
           .emit(`call:${action}`, { callId: id, by: auth.userId });
       });
     }
-
-    socket.on('call:offer', async (payload) => relayCall(socket, auth, 'call:offer', payload));
-    socket.on('call:answer', async (payload) => relayCall(socket, auth, 'call:answer', payload));
-    socket.on('call:ice', async (payload) => relayCall(socket, auth, 'call:ice', payload));
 
     socket.on('disconnect', async () => {
       const pair = await Pair.findOne({ status: 'active', $or: [{ userAId: auth.userId }, { userBId: auth.userId }] }).lean();
@@ -324,23 +314,6 @@ export function registerSockets(io: Server): void {
       await User.updateOne({ _id: auth.userId }, { $set: { lastSeenAt: new Date() } }).catch(() => undefined);
     });
   });
-}
-
-/** SDP/ICE relay. The server never reads or stores the payload. */
-async function relayCall(
-  socket: AuthedSocket,
-  auth: SocketAuth,
-  event: 'call:offer' | 'call:answer' | 'call:ice',
-  payload: unknown,
-): Promise<void> {
-  const p = (payload ?? {}) as { callId?: string };
-  if (!p.callId || !Types.ObjectId.isValid(p.callId)) return;
-  const call = await Call.findById(p.callId).lean().catch(() => null);
-  if (!call || call.status !== 'accepted' || call.expiresAt <= new Date()) return;
-  if (String(call.callerId) !== auth.userId && String(call.calleeId) !== auth.userId) return;
-  const caller = String(call.callerId) === auth.userId;
-  if ((event === 'call:offer' && !caller) || (event === 'call:answer' && caller)) return;
-  socket.to(userRoom(String(caller ? call.calleeId : call.callerId))).emit(event, { ...(payload as object), from: auth.userId });
 }
 
 async function deviceTouch(userId: string, deviceId: string): Promise<void> {

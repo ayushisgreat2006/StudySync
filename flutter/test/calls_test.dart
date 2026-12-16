@@ -22,6 +22,12 @@ class _Socket extends Fake implements SocketService {
   bool get isConnected => true;
   @override
   void emit(String event, [Object? data]) => sent.add(event);
+  @override
+  Future<Map<String, dynamic>> emitAck(String event, [Object? data]) async {
+    sent.add(event);
+    return {'ok': true, 'callId': 'out', 'ringSeconds': 45};
+  }
+
   void receive(String event, String id) => messages.add({
         'event': event,
         'data': {'callerId': 'other', 'callerName': 'Alex', 'callId': id}
@@ -29,6 +35,24 @@ class _Socket extends Fake implements SocketService {
 }
 
 void main() {
+  testWidgets('sender only sends an alarm and receives dismissal or cancels',
+      (tester) async {
+    final socket = _Socket();
+    final alarm = CallController(socket, _Api(), 'me');
+    await alarm.start('Alex');
+    expect(socket.sent, ['call:invite']);
+    expect(alarm.phase, CallPhase.outgoing);
+    socket.receive('call:reject', 'out');
+    await tester.pump();
+    expect(alarm.reason, 'Partner dismissed the alarm');
+    await tester.pump(const Duration(seconds: 2));
+    await alarm.start('Alex');
+    alarm.finish();
+    expect(socket.sent, ['call:invite', 'call:invite', 'call:cancel']);
+    alarm.dispose();
+    await socket.messages.close();
+  });
+
   testWidgets('incoming calls ignore unrelated hangups, decline and time out',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -46,10 +70,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 420));
     expect(find.text('Dismiss'), findsOneWidget);
     expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('Answer'), findsNothing);
     socket.receive('call:end', '2');
     await tester.pump();
     expect(call.phase, CallPhase.incoming);
-    await tester.tap(find.byIcon(Icons.call_end));
+    await tester.tap(find.text('Dismiss'));
     await tester.pump();
     expect(socket.sent, ['call:reject']);
     await tester.pump(const Duration(seconds: 2));
@@ -57,7 +82,7 @@ void main() {
     socket.receive('call:invite', '3');
     await tester.pump();
     await tester.pump(const Duration(seconds: 46));
-    expect(call.reason, 'Missed call');
+    expect(call.reason, 'Alarm expired');
     await tester.pump(const Duration(seconds: 2));
     expect(call.phase, CallPhase.idle);
     await tester.pumpWidget(const SizedBox());

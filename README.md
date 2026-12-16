@@ -5,7 +5,7 @@ paired users. The home screen tracks today's study time by subject. Tap a
 subject to start or pause it. The timer menu has an Appearance setting for
 system, light and dark mode.
 
-### Rolling out chat and voice calls
+### Rolling out chat and partner alarms
 
 Deploy the backend first, then update both phones. Each partner needs to open
 unlocked chat once to register a public key. New text messages use a NaCl box
@@ -13,14 +13,14 @@ per registered device. Older messages still need the original local key.
 The key directory is trusted. There is no independent identity verification
 or forward secrecy.
 
-Start a voice call from Pair or the chat header with both apps open and
-connected. Grant microphone access. Test on separate networks with TURN_URL,
-TURN_USERNAME and TURN_CREDENTIAL configured on the server for NAT traversal.
-Check mute, speaker, dismiss, timeout and hangup from each side. For the
+Tap the alarm icon in Pair or the chat header to alert your partner. The
+sender can cancel. The recipient can dismiss the glowing, ringing alert.
+It expires after 45 seconds. Both devices need internet. No audio session,
+microphone permission or TURN provider is required. For the
 closed-app test configure Firebase below and allow notifications. Android
 may display a heads-up notification instead of opening the full-screen UI.
-Verify incoming calls with the second device unlocked, locked and offline.
-A force-stopped app cannot receive calls until reopened.
+Verify incoming alarms with the second device unlocked, locked and offline.
+A force-stopped app cannot receive alarms until reopened.
 
 ### Gestures, attachments and stickers
 
@@ -114,11 +114,9 @@ Render Environment tab. That file is git-ignored.
 | JWT secrets | any long random string (`openssl rand -hex 32`) | `JWT_SECRET`, `JWT_REFRESH_SECRET` |
 | Firebase service account | console.firebase.google.com → Project settings → Service accounts → Generate new private key | Paste the **whole JSON on one line** into `FCM_SERVICE_ACCOUNT_JSON` |
 | Firebase Android config | same console → Project settings → Your apps → Android → `google-services.json` | Save as `flutter/android/app/google-services.json`. Not committed. |
-| Metered TURN (free tier) | https://www.metered.ca/tools/openrelay/ | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
 | Cloudinary | cloudinary.com → Dashboard → Account details | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and set `ENABLE_MEDIA=true` |
 | Telegram sticker bot token | @BotFather → your own bot → API token | Set `TELEGRAM_BOT_TOKEN` in the backend environment only. |
 
-STUN is free and needs no key: `stun:stun.l.google.com:19302`.
 
 Firebase is optional. With `FCM_SERVICE_ACCOUNT_JSON` empty, the server runs
 and logs `[fcm] disabled`. Gradle includes Firebase Messaging only if the
@@ -245,8 +243,7 @@ you close the share.
 | `adb devices` is empty | Enable Developer options and USB debugging, use a data cable, accept the RSA prompt, try `adb kill-server` then `adb devices`. |
 | App says "Cannot reach the server" | Phone and PC on the same Wi-Fi, correct LAN IP, firewall rule added, backend running on `0.0.0.0:8080`. |
 | Socket connects, then drops | The free Render instance slept or the phone changed network. The app reconnects; pull to refresh. |
-| Build fails on `flutter_webrtc` | Remove that one line from `pubspec.yaml` for now; the app does not use it yet. |
-| `google-services.json is missing` | Use the Android config from the same Firebase project, or omit it for foreground calls only. |
+| `google-services.json is missing` | Use the Android config from the same Firebase project, or omit it for foreground alarms only. |
 | Gradle needs java 17 | In Android Studio: Settings → Build → Gradle → Gradle JDK → 17. |
 
 ---

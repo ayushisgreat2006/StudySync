@@ -92,12 +92,8 @@ class SocketService {
       'chat:typing',
       'chat:pinned',
       'call:invite',
-      'call:accept',
       'call:reject',
       'call:cancel',
-      'call:offer',
-      'call:answer',
-      'call:ice',
       'call:end',
     ]) {
       socket.on(event, (dynamic payload) {

@@ -15,7 +15,7 @@ class AppConfig {
     defaultValue: 'http://10.0.2.2:8080',
   );
 
-  /// WebRTC alarm calls. Android push is configured at build time.
+  /// Study partner alarms. Android push is configured at build time.
   static const bool enableCalls = bool.fromEnvironment('ENABLE_CALLS', defaultValue: true);
 
   static String get normalizedApiBaseUrl => apiBaseUrl.endsWith('/')

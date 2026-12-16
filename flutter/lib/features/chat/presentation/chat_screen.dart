@@ -222,8 +222,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         actions: [
           if (AppConfig.enableCalls)
             IconButton(
-                tooltip: 'Voice call',
-                icon: const Icon(Icons.call_outlined),
+                tooltip: 'Send alarm',
+                icon: const Icon(Icons.alarm_add_rounded),
                 onPressed: () {
                   FocusScope.of(context).unfocus();
                   ref.read(callControllerProvider).start(state.partnerName);

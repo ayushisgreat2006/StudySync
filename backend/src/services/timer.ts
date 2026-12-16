@@ -135,12 +135,12 @@ export async function stopTimer(
   userId: string,
   now = Date.now(),
   source: 'server' | 'client-sync' = 'server',
-  clientId?: string,
+  timerId?: string,
 ): Promise<StopResult> {
   const doc = await getActiveTimer(userId);
-  if (!doc) return { seconds: 0, slices: [], subjectId: null };
+  if (!doc || (timerId && String(doc._id) !== timerId)) return { seconds: 0, slices: [], subjectId: null };
 
-  const endMs = now;
+  const endMs = doc.pausedAt?.getTime() ?? now;
   const totalMs = elapsedMs(toState(doc), now);
   const startMs = endMs - totalMs;
   const user = await User.findById(userId).select('timezone').lean();
@@ -158,7 +158,7 @@ export async function stopTimer(
         seconds: s.seconds,
         mode: doc.mode,
         source,
-        clientId: clientId ?? null,
+        clientId: `timer:${doc._id}:${s.dateKey}`,
       })),
       { ordered: false },
     ).catch((err: unknown) => {

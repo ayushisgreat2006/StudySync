@@ -14,12 +14,27 @@ import 'package:studysync/features/timer/data/timer_repository.dart';
 import 'package:studysync/features/timer/domain/timer_math.dart';
 import 'package:studysync/features/timer/presentation/timer_screen.dart';
 
+class _PlanRepo extends Fake implements PlanRepository {
+  String? subject;
+  String? task;
+  @override
+  Future<void> addTask(String title, {String? subjectId}) async {
+    task = title;
+    subject = subjectId;
+  }
+}
+
 class _TimerRepo extends Fake implements TimerRepository {
   @override
   Future<(TimerSnapshot?, int)> active() async =>
       (null, DateTime.now().millisecondsSinceEpoch);
   @override
-  Future<int> queueLength() async => 0;
+  Future<(TimerSnapshot?, Map<String, int>)> restore() async =>
+      (null, <String, int>{});
+  @override
+  Future<void> cacheActive(TimerSnapshot? timer) async {}
+  @override
+  Future<void> save(TimerSnapshot timer, {int? stoppedAt}) async {}
   @override
   Future<TimerSnapshot?> start(
           {required TimerMode mode,
@@ -83,8 +98,10 @@ void main() {
       tester.view.physicalSize = const Size(320, 600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      final plan = _PlanRepo();
       await tester.pumpWidget(ProviderScope(
           overrides: [
+            planRepositoryProvider.overrideWithValue(plan),
             timerRepositoryProvider.overrideWithValue(_TimerRepo()),
             subjectsProvider.overrideWith((ref) async => const [
                   Subject(
@@ -116,6 +133,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('01:00:00'), findsOneWidget);
       expect(find.text('00:02:00'), findsOneWidget);
+      await tester.drag(find.text('Mathematics'), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Today · Mathematics'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Revise matrices');
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      expect(plan.subject, 'math');
+      expect(plan.task, 'Revise matrices');
       await tester.tap(find.text('Mathematics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

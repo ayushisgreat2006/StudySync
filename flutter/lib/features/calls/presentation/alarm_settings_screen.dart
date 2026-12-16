@@ -72,7 +72,7 @@ class _AlarmSettingsScreenState extends State<AlarmSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Alarm tone')),
+      appBar: AppBar(title: const Text('Set alarm tone')),
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())

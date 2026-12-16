@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/time_utils.dart';
+import '../../auth/presentation/account_dialog.dart';
 import '../../plan/data/plan_repository.dart';
 import '../../stats/data/stats_repository.dart';
 import '../../subjects/data/subject_repository.dart';
@@ -80,15 +81,20 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
       position: RelativeRect.fromLTRB(
           offset.dx, offset.dy + 56, offset.dx + 200, offset.dy + 300),
       items: const <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'profile', child: Text('Edit profile')),
+        PopupMenuItem<String>(value: 'goal', child: Text('Daily study goal')),
         PopupMenuItem<String>(value: 'appearance', child: Text('Appearance')),
+        PopupMenuItem<String>(value: 'testalarm', child: Text('Test alarm')),
         PopupMenuItem<String>(
-            value: 'testalarm', child: Text('Test alarm call')),
-        PopupMenuItem<String>(value: 'alarmtone', child: Text('Alarm tone')),
+            value: 'alarmtone', child: Text('Set alarm tone')),
         PopupMenuItem<String>(
             value: 'allowedapps', child: Text('Allowed apps')),
       ],
     );
     if (!mounted || choice == null) return;
+    if (choice == 'profile' || choice == 'goal') {
+      return editAccount(context, ref, goal: choice == 'goal');
+    }
     if (choice == 'appearance') return chooseTheme(context, ref);
     if (choice == 'testalarm') {
       if (mounted) context.push('/alarm-call');
@@ -103,6 +109,59 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
       return;
     }
   }
+
+  Future<void> _addTask(Subject subject) async {
+    var title = '';
+    final value = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              scrollable: true,
+              title: Text('Today · ${subject.name}'),
+              content: TextField(
+                  autofocus: true,
+                  maxLength: 200,
+                  decoration: const InputDecoration(labelText: 'New to-do'),
+                  onChanged: (v) => title = v.trim(),
+                  onSubmitted: (v) {
+                    if (v.trim().isNotEmpty) Navigator.pop(ctx, v.trim());
+                  }),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    onPressed: () {
+                      if (title.isNotEmpty) Navigator.pop(ctx, title);
+                    },
+                    child: const Text('Add')),
+              ],
+            ));
+    if (!mounted || value == null) return;
+    await _changeTask((repo) => repo.addTask(value, subjectId: subject.id));
+  }
+
+  Future<void> _changeTask(Future<void> Function(PlanRepository) action) async {
+    try {
+      await action(ref.read(planRepositoryProvider));
+      if (mounted) ref.invalidate(tasksProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not update task. $e')));
+      }
+    }
+  }
+
+  Widget _task(TaskItem task) => CheckboxListTile(
+        dense: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: task.done,
+        title: Text(task.title,
+            style: TextStyle(
+                decoration: task.done ? TextDecoration.lineThrough : null)),
+        onChanged: (v) =>
+            _changeTask((repo) => repo.toggleTask(task.id, v ?? false)),
+      );
 
   Future<void> _control({String? subject, bool stop = false}) async {
     if (_busy) return;
@@ -131,11 +190,16 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final queued = ref.watch(timerControllerProvider.select((s) => s.queued));
+    ref.listen(timerControllerProvider.select((s) => s.queued), (prev, next) {
+      if ((prev ?? 0) > 0 && next == 0) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Study time synced')));
+      }
+    });
     ref.listen(timerControllerProvider.select((s) => s.hasTimer), (prev, next) {
       if (prev == true && !next) {
         AppBlocker.stop();
-        ref.invalidate(statsSummaryProvider);
-        ref.invalidate(heatmapProvider);
       }
     });
     final (snap, loading, error, selected) = ref.watch(timerControllerProvider
@@ -144,6 +208,10 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
     final subjects = ref.watch(subjectsProvider);
     final stats = ref.watch(statsSummaryProvider);
     final tasks = ref.watch(tasksProvider);
+    final grouped = <String, List<TaskItem>>{};
+    for (final task in tasks.valueOrNull ?? const <TaskItem>[]) {
+      if (task.subjectId != null) (grouped[task.subjectId!] ??= []).add(task);
+    }
     final rows = subjects.valueOrNull ?? const <Subject>[];
     final times = {
       for (final s in stats.valueOrNull?.subjects ?? const <SubjectSlice>[])
@@ -194,7 +262,13 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
                   color: tint,
                   padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
                   child: Column(children: [
-                    Text('TODAY', style: theme.textTheme.labelSmall),
+                    Text(
+                        queued > 0
+                            ? 'Saved on device · Sync pending'
+                            : snap?.id.startsWith('local-') == true
+                                ? 'TODAY · ON DEVICE'
+                                : 'TODAY',
+                        style: theme.textTheme.labelSmall),
                     live((elapsed) {
                       final total =
                           (stats.valueOrNull?.todaySeconds ?? 0) * 1000 +
@@ -311,11 +385,13 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
                     itemCount: rows.length + 1,
                     itemBuilder: (context, i) {
                       if (i == rows.length) {
-                        if (subjects.isLoading)
+                        if (subjects.isLoading) {
                           return const LinearProgressIndicator();
-                        if (subjects.hasError)
+                        }
+                        if (subjects.hasError) {
                           return retry('Retry subjects',
                               () => ref.invalidate(subjectsProvider));
+                        }
                         return ListTile(
                             leading: const Icon(Icons.add),
                             title: Text('Manage subjects',
@@ -335,38 +411,81 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
                               color: active ? colors.primary : colors.secondary,
                               fontWeight:
                                   active ? FontWeight.bold : FontWeight.w500));
-                      return ListTile(
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 22),
-                          minTileHeight: 62,
-                          tileColor: active ? tint : null,
-                          leading: CircleAvatar(
-                              radius: 17,
-                              backgroundColor: color,
-                              foregroundColor: color.computeLuminance() > .45
-                                  ? Colors.black
-                                  : Colors.white,
-                              child: Icon(active && running
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded)),
-                          title: Text(s.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600)),
-                          trailing: active ? live(time) : time(0),
-                          onTap: !ready
-                              ? null
-                              : () {
-                                  if (snap != null && !active) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                            content: Text(
-                                                'Finish the current session to switch subjects.')));
-                                  } else {
-                                    _control(subject: s.id);
-                                  }
-                                });
+                      return Column(children: [
+                        Dismissible(
+                            key: ValueKey(s.id),
+                            dismissThresholds: const {
+                              DismissDirection.startToEnd: .22,
+                              DismissDirection.endToStart: .22
+                            },
+                            background: Container(
+                                color: colors.primaryContainer,
+                                alignment: Alignment.centerLeft,
+                                padding: const EdgeInsets.only(left: 20),
+                                child: const Icon(Icons.add_task)),
+                            secondaryBackground: Container(
+                                color: tint,
+                                alignment: Alignment.centerRight,
+                                padding: const EdgeInsets.only(right: 20),
+                                child: const Icon(Icons.checklist)),
+                            confirmDismiss: (direction) async {
+                              if (direction == DismissDirection.startToEnd) {
+                                await _addTask(s);
+                              } else {
+                                DefaultTabController.of(context).animateTo(1);
+                              }
+                              return false;
+                            },
+                            child: Material(
+                                color: colors.surface,
+                                child: ListTile(
+                                    contentPadding: const EdgeInsets.only(
+                                        left: 16, right: 4),
+                                    minTileHeight: 62,
+                                    tileColor: active ? tint : null,
+                                    leading: CircleAvatar(
+                                        radius: 17,
+                                        backgroundColor: color,
+                                        foregroundColor:
+                                            color.computeLuminance() > .45
+                                                ? Colors.black
+                                                : Colors.white,
+                                        child: Icon(active && running
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded)),
+                                    title: Text(s.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600)),
+                                    trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          active ? live(time) : time(0),
+                                          IconButton(
+                                              tooltip:
+                                                  'Add to-do for ${s.name}',
+                                              icon: const Icon(Icons.add_task,
+                                                  size: 20),
+                                              onPressed: () => _addTask(s))
+                                        ]),
+                                    onTap: !ready
+                                        ? null
+                                        : () {
+                                            if (snap != null && !active) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'Finish the current session to switch subjects.')));
+                                            } else {
+                                              _control(subject: s.id);
+                                            }
+                                          }))),
+                        for (final task in grouped[s.id] ?? const <TaskItem>[])
+                          Padding(
+                              padding: const EdgeInsets.only(left: 36),
+                              child: _task(task)),
+                      ]);
                     }),
                 tasks.when(
                     loading: () =>
@@ -377,26 +496,13 @@ class _TimerScreenState extends ConsumerState<TimerScreen> {
                     data: (items) => ListView.builder(
                         itemCount: items.length + 1,
                         itemBuilder: (context, i) {
-                          if (i == items.length)
+                          if (i == items.length) {
                             return ListTile(
                                 leading: const Icon(Icons.add),
                                 title: const Text('Manage tasks'),
                                 onTap: () => context.go('/plan'));
-                          final task = items[i];
-                          return CheckboxListTile(
-                              controlAffinity: ListTileControlAffinity.leading,
-                              value: task.done,
-                              title: Text(task.title,
-                                  style: TextStyle(
-                                      decoration: task.done
-                                          ? TextDecoration.lineThrough
-                                          : null)),
-                              onChanged: (value) async {
-                                await ref
-                                    .read(planRepositoryProvider)
-                                    .toggleTask(task.id, value ?? false);
-                                if (mounted) ref.invalidate(tasksProvider);
-                              });
+                          }
+                          return _task(items[i]);
                         })),
               ])),
             ])));

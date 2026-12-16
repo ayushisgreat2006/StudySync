@@ -157,14 +157,14 @@ export async function chatLockState(userId: Types.ObjectId, now = Date.now()): P
   const minMinutes = isA ? pair.minDailyMinutes : pair.minDailyMinutesB ?? pair.minDailyMinutes;
   const partnerId = isA ? pair.userBId : pair.userAId;
   const todaySeconds = await studySecondsOnDate(userId, dateKey);
-  const unlocked = minuteThresholdMet(todaySeconds, minMinutes);
+  const unlocked = (isA ? pair.unlockDateA : pair.unlockDateB) === dateKey || minuteThresholdMet(todaySeconds, minMinutes);
   return {
     paired: true,
     pairId: String(pair._id),
     unlocked,
     minMinutes,
     todaySeconds,
-    remainingSeconds: Math.max(0, minMinutes * 60 - todaySeconds),
+    remainingSeconds: unlocked ? 0 : Math.max(0, minMinutes * 60 - todaySeconds),
     localDate: dateKey,
     partnerId: String(partnerId),
   };

@@ -43,10 +43,14 @@ class SecureStore {
     await _storage.write(key: _kUserId, value: userId);
   }
 
+  Future<void> saveProfile(String value) => _storage.write(key: 'ss.profile', value: value);
+  Future<String?> profile() => _storage.read(key: 'ss.profile');
+
   Future<void> clearSession() async {
     await _storage.delete(key: _kAccess);
     await _storage.delete(key: _kRefresh);
     await _storage.delete(key: _kUserId);
+    await _storage.delete(key: 'ss.profile');
     await _storage.delete(key: _kChatUnlock);
   }
 

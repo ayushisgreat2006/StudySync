@@ -5,13 +5,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/providers.dart';
+import '../../auth/application/auth_controller.dart';
 import '../domain/timer_math.dart';
 
 class TimerRepository {
-  TimerRepository(this._api);
+  TimerRepository(this._api, this.owner);
 
   final ApiClient _api;
-  static const String _queueKey = 'ss.timer.queue';
+  final String owner;
+  String get _prefix => 'ss.timer.v2.$owner.';
 
   TimerSnapshot? parseTimer(Map<String, dynamic>? json) {
     if (json == null) return null;
@@ -95,45 +97,98 @@ class TimerRepository {
     return parseTimer(Map<String, dynamic>.from(res['timer'] as Map));
   }
 
-  Future<void> stop() async {
-    await _api.post('/timer/stop');
+  // Cache the server snapshot for a restart without connectivity. A durable
+  // stop always takes precedence over a cached running snapshot.
+  String get _activeKey => 'ss.timer.active.$owner';
+
+  Future<void> cacheActive(TimerSnapshot? timer) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (timer == null) {
+      await prefs.remove(_activeKey);
+    } else {
+      await prefs.setString(_activeKey, jsonEncode(_row(timer)));
+    }
   }
 
-  /// Offline segments wait here until the network is back.
-  Future<void> enqueue(OfflineSegment segment) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final List<String> raw = prefs.getStringList(_queueKey) ?? <String>[];
-    raw.add(jsonEncode(segment.toSyncJson()));
-    await prefs.setStringList(_queueKey, raw);
+  // One key per timer. Finishing replaces its running record in a single
+  // write. Acknowledging an older stop cannot overwrite newer entries.
+  Future<void> save(TimerSnapshot timer, {int? stoppedAt}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+        '$_prefix${timer.id}', jsonEncode(_row(timer, stoppedAt)))) {
+      throw StateError('Could not save timer');
+    }
   }
 
-  Future<int> flushQueue() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final List<String> raw = prefs.getStringList(_queueKey) ?? <String>[];
-    if (raw.isEmpty) return 0;
-    final List<String> remaining = <String>[];
-    int sent = 0;
-    for (final String item in raw) {
-      try {
-        await _api.post('/timer/sync',
-            body: jsonDecode(item) as Map<String, dynamic>);
-        sent += 1;
-      } on ApiException catch (e) {
-        // 400 means the server rejected it for good; keep only real failures.
-        if (e.statusCode == 0 || e.statusCode >= 500) remaining.add(item);
+  Map<String, dynamic> _row(TimerSnapshot timer, [int? stoppedAt]) =>
+      <String, dynamic>{
+        'id': timer.id,
+        'mode': timer.mode.name,
+        'subjectId': timer.subjectId,
+        'targetMinutes': timer.targetMinutes,
+        'status': timer.status.name,
+        'startedAt': timer.startedAtMs == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(timer.startedAtMs!,
+                    isUtc: true)
+                .toIso8601String(),
+        'accumulatedMs': timer.accumulatedMs,
+        'pausedAt': timer.pausedAtMs == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(timer.pausedAtMs!,
+                    isUtc: true)
+                .toIso8601String(),
+        if (stoppedAt != null) 'stoppedAtMs': stoppedAt,
+      };
+  Future<(TimerSnapshot?, Map<String, int>)> restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    TimerSnapshot? running;
+    final pending = <String, int>{};
+    for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
+      final row = jsonDecode(prefs.getString(key)!) as Map<String, dynamic>;
+      final end = row['stoppedAtMs'] as int?;
+      if (end == null) {
+        running = parseTimer(row);
+      } else {
+        pending[row['id'] as String] = end;
       }
     }
-    await prefs.setStringList(_queueKey, remaining);
-    return sent;
+    final cached = prefs.getString(_activeKey);
+    if (running == null && pending.isEmpty && cached != null) {
+      running = parseTimer(jsonDecode(cached) as Map<String, dynamic>);
+    }
+    return (running, pending);
   }
 
-  Future<int> queueLength() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList(_queueKey) ?? <String>[]).length;
+  Future<void> syncStop(String id, int end) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_prefix$id';
+    if (id.startsWith('local-')) {
+      final timer = parseTimer(
+          jsonDecode(prefs.getString(key)!) as Map<String, dynamic>)!;
+      final elapsed = timer.elapsedMsAt(end);
+      if (elapsed > 0) {
+        final until = timer.pausedAtMs ?? end;
+        final segment = OfflineSegment(
+            clientId: id,
+            startedAtMs: until - elapsed,
+            endedAtMs: until,
+            mode: timer.mode,
+            subjectId: timer.subjectId);
+        await _api.post('/timer/sync', body: segment.toSyncJson());
+      }
+    } else {
+      await _api.post('/timer/stop', body: {'timerId': id, 'stoppedAtMs': end});
+      final cached = prefs.getString(_activeKey);
+      if (cached != null && jsonDecode(cached)['id'] == id) {
+        await prefs.remove(_activeKey);
+      }
+    }
+    if (!await prefs.remove(key)) throw StateError('Could not clear timer');
   }
 }
 
-final Provider<TimerRepository> timerRepositoryProvider =
-    Provider<TimerRepository>((Ref ref) {
-  return TimerRepository(ref.watch(apiClientProvider));
+final timerRepositoryProvider = Provider<TimerRepository>((ref) {
+  final owner = ref.watch(authControllerProvider.select((s) => s.user?.id));
+  return TimerRepository(ref.watch(apiClientProvider), owner ?? 'signed-out');
 });

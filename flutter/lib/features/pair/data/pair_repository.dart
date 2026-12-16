@@ -131,7 +131,7 @@ class PairRepository {
 
   Future<void> accept(String pairId) => _api.post('/pairs/accept', body: <String, dynamic>{'pairId': pairId});
   Future<void> decline(String pairId) => _api.post('/pairs/decline', body: <String, dynamic>{'pairId': pairId});
-  Future<void> proposeMinimum(int minutes) => _api.post('/pairs/minimum', body: <String, dynamic>{'minutes': minutes});
+  Future<void> unlockPartner() => _api.post('/pairs/unlock-partner');
   Future<void> acceptMinimum() => _api.post('/pairs/minimum/accept');
   Future<void> useFreeze() => _api.post('/pairs/freeze');
   Future<void> endPair() => _api.delete('/pairs');
@@ -142,5 +142,10 @@ final Provider<PairRepository> pairRepositoryProvider = Provider<PairRepository>
 });
 
 final FutureProvider<PairState> pairStateProvider = FutureProvider<PairState>((Ref ref) {
+  final socket = ref.watch(socketServiceProvider);
+  final events = socket.events.where((e) => e['event'] == 'pair:changed').listen((_) => ref.invalidateSelf());
+  final reconnect = socket.connection.where((up) => up).listen((_) => ref.invalidateSelf());
+  ref.onDispose(events.cancel);
+  ref.onDispose(reconnect.cancel);
   return ref.watch(pairRepositoryProvider).me();
 });

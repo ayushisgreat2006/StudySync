@@ -191,6 +191,26 @@ pairsRouter.post(
 );
 
 /** Propose a new minimum. Both users must agree: the other one must accept. */
+pairsRouter.post(
+  '/unlock-partner',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { userId } = auth(req);
+    const pair = await myActivePair(userId);
+    if (!pair) throw new AppError(404, 'No active pair');
+    const toB = String(pair.userAId) === userId;
+    const recipient = toB ? pair.userBId : pair.userAId;
+    const partner = await User.findById(recipient).select('timezone').lean();
+    if (!partner) throw new AppError(404, 'Partner not found');
+    const day = localDateKey(Date.now(), partner.timezone ?? 'UTC');
+    const result = await Pair.updateOne({ _id: pair._id, status: 'active' },
+      { $set: { [toB ? 'unlockDateB' : 'unlockDateA']: day } });
+    if (!result.matchedCount) throw new AppError(409, 'Pair changed');
+    emitToUser(String(recipient), 'pair:changed', { action: 'chat:unlocked' });
+    res.json({ ok: true, day });
+  }),
+);
+
 const minSchema = z.object({ minutes: z.number().int().min(10).max(1440) });
 
 pairsRouter.post(

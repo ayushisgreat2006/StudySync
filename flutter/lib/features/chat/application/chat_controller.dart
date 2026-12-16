@@ -94,7 +94,7 @@ class ChatController extends StateNotifier<ChatState> {
         .connection
         .where((up) => up)
         .listen((_) {
-      if (state.conversationId.isNotEmpty) _reload(full: true);
+      _reload(full: true);
     });
     _sub = _ref
         .read(socketServiceProvider)
@@ -166,6 +166,12 @@ class ChatController extends StateNotifier<ChatState> {
           if (data['userId'] != _myUserId) {
             state = state.copyWith(typing: data['isTyping'] as bool? ?? false);
           }
+          break;
+        case 'pair:changed':
+          await _reload(full: true);
+          break;
+        case 'stats:updated':
+          if (state.locked) await _reload(full: true);
           break;
         case 'timer:sync':
           break;

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/providers.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../../core/utils/time_utils.dart';
 
 class TaskItem {
@@ -116,6 +119,12 @@ final Provider<PlanRepository> planRepositoryProvider = Provider<PlanRepository>
 });
 
 final FutureProvider<List<TaskItem>> tasksProvider = FutureProvider<List<TaskItem>>((Ref ref) {
+  final owner = ref.watch(authControllerProvider.select((s) => s.user?.id));
+  if (owner == null) return Future.value(const <TaskItem>[]);
+  final now = DateTime.now();
+  final midnight = DateTime(now.year, now.month, now.day + 1);
+  final rollover = Timer(midnight.difference(now), ref.invalidateSelf);
+  ref.onDispose(rollover.cancel);
   return ref.watch(planRepositoryProvider).tasks();
 });
 
